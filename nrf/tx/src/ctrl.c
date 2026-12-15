@@ -1,7 +1,7 @@
 /*
  * ctrl.c - control telegrams received over the air, transmitter side.
  *
- * SPDX-License-Identifier: Apache-2.0
+ * SPDX-License-Identifier: GPL-3.0-only
  *
  * The operator drives everything from the PC, which is attached to the
  * receiver. Commands therefore travel against the video: PC -> receiver ->

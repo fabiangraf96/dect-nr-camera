@@ -1,7 +1,7 @@
 /*
  * console_cmds.c - runtime control over the ESP32's own UART0 console.
  *
- * SPDX-License-Identifier: Apache-2.0
+ * SPDX-License-Identifier: GPL-3.0-only
  *
  * This is the "runtime selectable" half of the resolution/quality
  * requirement. Driving it from the PC viewer instead would need a DECT

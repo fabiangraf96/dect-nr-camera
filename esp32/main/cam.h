@@ -1,7 +1,7 @@
 /*
  * cam.h - camera capture for the Freenove ESP32-S3 WROOM CAM.
  *
- * SPDX-License-Identifier: Apache-2.0
+ * SPDX-License-Identifier: GPL-3.0-only
  */
 
 #ifndef DECTCAM_DCAM_H

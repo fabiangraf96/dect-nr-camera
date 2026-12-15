@@ -1,7 +1,7 @@
 /*
  * dectcam_cfg.h - derived link parameters, validated at build time.
  *
- * SPDX-License-Identifier: Apache-2.0
+ * SPDX-License-Identifier: GPL-3.0-only
  *
  * Turns the Kconfig choices into the concrete numbers the radio and the
  * fragmenter need, and refuses to build if the combination is not one the

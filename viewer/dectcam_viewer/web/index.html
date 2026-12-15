@@ -1,0 +1,84 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>dectcam viewer</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <h1>dectcam</h1>
+  <span id="conn" class="pill">connecting…</span>
+  <span id="source" class="muted"></span>
+</header>
+
+<main>
+  <section class="video">
+    <img id="stream" src="/stream" alt="live stream">
+    <div id="nosignal" class="nosignal hidden">no frames</div>
+  </section>
+
+  <aside>
+    <section class="card">
+      <h2>Status</h2>
+      <dl class="grid">
+        <dt>fps</dt><dd><span id="fps">–</span> <small>/ <span id="tfps">–</span> target</small></dd>
+        <dt>rate</dt><dd><span id="kbps">–</span> <small>kB/s</small></dd>
+        <dt>frames lost</dt><dd><span id="loss">–</span> <small>%</small> <small class="muted">(<span id="frames">–</span> ok)</small></dd>
+        <dt>resolution</dt><dd id="resolution">–</dd>
+        <dt>JPEG quality</dt><dd id="jq">–</dd>
+        <dt>JPEG size</dt><dd><span id="jsize">–</span> <small>kB</small></dd>
+        <dt>MCS</dt><dd id="mcs">–</dd>
+        <dt>RSSI</dt><dd><span id="rssi">–</span> <small>dBm</small></dd>
+        <dt>SNR</dt><dd><span id="snr">–</span> <small>dB</small></dd>
+        <dt>CRC errors</dt><dd><span id="crc">–</span> <small class="muted">(radio <span id="pdccrc">–</span>)</small></dd>
+        <dt>resyncs</dt><dd id="resync">–</dd>
+        <dt>frame age</dt><dd><span id="age">–</span> <small>ms</small></dd>
+      </dl>
+    </section>
+
+    <section class="card">
+      <h2>Controls</h2>
+      <div class="row">
+        <label for="quality">JPEG quality <small class="muted">(lower = sharper)</small></label>
+        <div class="slider"><input id="quality" type="range" min="4" max="30" step="1" value="12"><output id="quality_v">12</output></div>
+      </div>
+      <div class="row">
+        <label for="res">Resolution</label>
+        <select id="res">
+          <option value="qqvga">QQVGA 160×120</option>
+          <option value="qcif">QCIF 176×144</option>
+          <option value="hqvga">HQVGA 240×176</option>
+          <option value="qvga">QVGA 320×240</option>
+          <option value="cif">CIF 400×296</option>
+          <option value="hvga">HVGA 480×320</option>
+          <option value="vga">VGA 640×480</option>
+          <option value="svga">SVGA 800×600</option>
+        </select>
+      </div>
+      <div class="row">
+        <label for="fpsset">Frame rate</label>
+        <div class="slider"><input id="fpsset" type="range" min="1" max="15" step="1" value="10"><output id="fpsset_v">10</output></div>
+      </div>
+      <div class="row">
+        <label for="mcs_set">MCS</label>
+        <select id="mcs_set">
+          <option value="">(unchanged)</option>
+          <option>0</option><option>1</option><option>2</option><option>3</option><option>4</option>
+        </select>
+      </div>
+      <div class="buttons">
+        <button id="apply" class="primary">Apply</button>
+        <button id="preset_quality" title="VGA, quality 6, 4 fps">Quality first</button>
+        <button id="preset_smooth" title="QVGA, quality 12, 15 fps">Smooth</button>
+        <button id="snapshot">Snapshot</button>
+      </div>
+      <div id="ctrl_result" class="result muted">–</div>
+    </section>
+  </aside>
+</main>
+<script src="/static/app.js"></script>
+</body>
+</html>

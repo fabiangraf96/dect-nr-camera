@@ -1,7 +1,7 @@
 /*
  * link.c - framed UART link to the nRF9151 transmitter.
  *
- * SPDX-License-Identifier: Apache-2.0
+ * SPDX-License-Identifier: GPL-3.0-only
  *
  * Encodes JPEG frames as dectcam packets (see dectcam_proto.h) and pushes
  * them out of UART2. One packet is sized to fit exactly one DECT PDC, so the

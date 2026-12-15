@@ -1,7 +1,7 @@
 /*
  * ctrl.h - control from the PC, receiver side.
  *
- * SPDX-License-Identifier: Apache-2.0
+ * SPDX-License-Identifier: GPL-3.0-only
  */
 
 #ifndef DECTCAM_RX_CTRL_H

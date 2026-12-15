@@ -154,4 +154,4 @@ responsibility to confirm what is permitted locally before transmitting.
 
 ## Licence
 
-Apache-2.0. See [`LICENSE`](LICENSE).
+GPL-3.0-only. See [`LICENSE`](LICENSE).

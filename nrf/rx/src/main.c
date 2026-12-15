@@ -1,7 +1,7 @@
 /*
  * main.c - DECT NR+ camera link, receiver.
  *
- * SPDX-License-Identifier: Apache-2.0
+ * SPDX-License-Identifier: GPL-3.0-only
  *
  * Receives dectcam packets over DECT NR+ and forwards each one verbatim to the
  * PC over VCOM1. Like the transmitter, this side does not interpret the video

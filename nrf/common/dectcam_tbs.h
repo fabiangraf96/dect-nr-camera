@@ -1,7 +1,7 @@
 /*
  * dectcam_tbs.h - DECT NR+ transport block sizes.
  *
- * SPDX-License-Identifier: Apache-2.0
+ * SPDX-License-Identifier: GPL-3.0-only
  *
  * Transport block size lookup for mu=1, beta=1, single antenna, derived from
  * ETSI TS 103 636-3 section 5.3. The numbers are taken from the NCS dect_shell

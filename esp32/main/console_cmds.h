@@ -1,7 +1,7 @@
 /*
  * console_cmds.h - runtime control over the ESP32's own UART0 console.
  *
- * SPDX-License-Identifier: Apache-2.0
+ * SPDX-License-Identifier: GPL-3.0-only
  */
 
 #ifndef DECTCAM_CONSOLE_CMDS_H

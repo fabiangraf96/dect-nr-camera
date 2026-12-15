@@ -1,7 +1,7 @@
 /*
  * cam.c - camera capture for the Freenove ESP32-S3 WROOM CAM.
  *
- * SPDX-License-Identifier: Apache-2.0
+ * SPDX-License-Identifier: GPL-3.0-only
  *
  * The board ships with either an OV2640 or an OV3660; esp32-camera detects
  * which and nothing here depends on the answer. The unit in use is an OV3660.

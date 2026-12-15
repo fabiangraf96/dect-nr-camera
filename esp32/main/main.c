@@ -1,7 +1,7 @@
 /*
  * main.c - DECT NR+ camera transmitter, camera side.
  *
- * SPDX-License-Identifier: Apache-2.0
+ * SPDX-License-Identifier: GPL-3.0-only
  *
  * Runs on a Freenove ESP32-S3 WROOM CAM. Captures JPEG frames from the sensor
  * and streams them as dectcam packets out of UART1 to the nRF9151 transmitter.

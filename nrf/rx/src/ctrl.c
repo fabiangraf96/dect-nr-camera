@@ -1,7 +1,7 @@
 /*
  * ctrl.c - control from the PC, receiver side.
  *
- * SPDX-License-Identifier: Apache-2.0
+ * SPDX-License-Identifier: GPL-3.0-only
  *
  * The operator's commands arrive here, on the same USB serial port that
  * carries video the other way, and are relayed over the air to the

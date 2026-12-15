@@ -1,0 +1,79 @@
+- generic [active] [ref=e1]:
+  - banner [ref=e2]:
+    - heading "dectcam" [level=1] [ref=e3]
+    - generic [ref=e4]: live
+    - generic [ref=e5]: /dev/serial/by-id/usb-SEGGER_J-Link_001051093599-if00
+  - main [ref=e6]:
+    - img "live stream" [ref=e8]
+    - complementary [ref=e9]:
+      - generic [ref=e10]:
+        - heading "Status" [level=2] [ref=e11]
+        - generic [ref=e12]:
+          - term [ref=e13]: fps
+          - definition [ref=e14]:
+            - text: "4.5"
+            - generic [ref=e15]: / 15 target
+          - term [ref=e16]: rate
+          - definition [ref=e17]: 62.6 kB/s
+          - term [ref=e18]: frames lost
+          - definition [ref=e19]:
+            - text: 14.8 %
+            - generic [ref=e20]: (23 ok)
+          - term [ref=e21]: resolution
+          - definition [ref=e22]: 640×480 (vga)
+          - term [ref=e23]: JPEG quality
+          - definition [ref=e24]: "6"
+          - term [ref=e25]: JPEG size
+          - definition [ref=e26]: 14.5 kB
+          - term [ref=e27]: MCS
+          - definition [ref=e28]: "4"
+          - term [ref=e29]: RSSI
+          - definition [ref=e30]: "-17.0 dBm"
+          - term [ref=e31]: SNR
+          - definition [ref=e32]: 25.5 dB
+          - term [ref=e33]: CRC errors
+          - definition [ref=e34]:
+            - text: "0"
+            - generic [ref=e35]: (radio 2)
+          - term [ref=e36]: resyncs
+          - definition [ref=e37]: "1"
+          - term [ref=e38]: frame age
+          - definition [ref=e39]: 80 ms
+      - generic [ref=e40]:
+        - heading "Controls" [level=2] [ref=e41]
+        - generic [ref=e42]:
+          - generic [ref=e43]: JPEG quality (lower = sharper)
+          - generic [ref=e44]:
+            - slider "JPEG quality (lower = sharper)" [ref=e45]: "6"
+            - status [ref=e46]: "6"
+        - generic [ref=e47]:
+          - generic [ref=e48]: Resolution
+          - combobox "Resolution" [ref=e49]:
+            - option "QQVGA 160×120"
+            - option "QCIF 176×144"
+            - option "HQVGA 240×176"
+            - option "QVGA 320×240"
+            - option "CIF 400×296"
+            - option "HVGA 480×320"
+            - option "VGA 640×480" [selected]
+            - option "SVGA 800×600"
+        - generic [ref=e50]:
+          - generic [ref=e51]: Frame rate
+          - generic [ref=e52]:
+            - slider "Frame rate" [ref=e53]: "15"
+            - status [ref=e54]: "15"
+        - generic [ref=e55]:
+          - generic [ref=e56]: MCS
+          - combobox "MCS" [ref=e57]:
+            - option "(unchanged)" [selected]
+            - option "0"
+            - option "1"
+            - option "2"
+            - option "3"
+            - option "4"
+        - generic [ref=e58]:
+          - button "Apply" [ref=e59] [cursor=pointer]
+          - button "Quality first" [ref=e60] [cursor=pointer]
+          - button "Smooth" [ref=e61] [cursor=pointer]
+          - button "Snapshot" [ref=e62] [cursor=pointer]
+        - generic [ref=e63]: –

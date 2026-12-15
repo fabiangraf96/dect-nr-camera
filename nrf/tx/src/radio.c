@@ -1,7 +1,7 @@
 /*
  * radio.c - DECT NR+ PHY transmit wrapper.
  *
- * SPDX-License-Identifier: Apache-2.0
+ * SPDX-License-Identifier: GPL-3.0-only
  *
  * Thin layer over nrf_modem_dect_phy: bring-up sequence, then one blocking
  * transmit call. Structured after the NCS hello_dect sample, which is the

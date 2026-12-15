@@ -1,7 +1,7 @@
 /*
  * uart_out.h - the link to the PC over VCOM1.
  *
- * SPDX-License-Identifier: Apache-2.0
+ * SPDX-License-Identifier: GPL-3.0-only
  *
  * Mostly outbound -- it exists to push video at the host -- but the same
  * full-duplex UART carries the operator's control packets the other way, so

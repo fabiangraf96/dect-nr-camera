@@ -1,7 +1,7 @@
 /*
  * dectcam_proto.h - wire protocol for the DECT NR+ camera link.
  *
- * SPDX-License-Identifier: Apache-2.0
+ * SPDX-License-Identifier: GPL-3.0-only
  *
  * Normative specification: docs/protocol.md
  *

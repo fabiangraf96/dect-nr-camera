@@ -1,7 +1,7 @@
 /*
  * pinprobe - decide electrically what is on the camera interface pins.
  *
- * SPDX-License-Identifier: Apache-2.0
+ * SPDX-License-Identifier: GPL-3.0-only
  *
  * Flash this to the TRANSMITTER board in place of the normal firmware when the
  * link is silent and it is unclear whether the fault is the ESP32, the wiring,

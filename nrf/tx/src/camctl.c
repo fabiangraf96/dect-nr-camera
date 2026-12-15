@@ -1,7 +1,7 @@
 /*
  * camctl.c - shell command that forwards text to the camera board.
  *
- * SPDX-License-Identifier: Apache-2.0
+ * SPDX-License-Identifier: GPL-3.0-only
  *
  * The uart link to the camera is full duplex: the camera sends video packets
  * on its TX line, and its RX line (our P0.03 -> ESP32-S3 GPIO21) would

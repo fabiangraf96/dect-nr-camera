@@ -1,7 +1,7 @@
 /*
  * uart_in.c - buffered UART reception from the camera board.
  *
- * SPDX-License-Identifier: Apache-2.0
+ * SPDX-License-Identifier: GPL-3.0-only
  *
  * Uses the Zephyr async UART API so EasyDMA fills alternating buffers without
  * a per-byte interrupt; at 1 Mbaud alongside the radio there is no headroom

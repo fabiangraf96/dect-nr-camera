@@ -1,7 +1,7 @@
 /*
  * link.h - framed UART link to the nRF9151 transmitter.
  *
- * SPDX-License-Identifier: Apache-2.0
+ * SPDX-License-Identifier: GPL-3.0-only
  */
 
 #ifndef DECTCAM_LINK_H

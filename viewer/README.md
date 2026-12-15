@@ -152,3 +152,30 @@ This is live video. A frame missing any fragment is dropped whole and counted;
 a late frame is worth less than the next fresh one. The `frame_id` and
 `frag_idx` fields let the reassembler recover on the very next frame after any
 loss, with no handshake.
+
+## Browser viewer
+
+A stdlib-only HTTP server that shows and controls the stream in a web browser
+(no tkinter/OpenCV window needed; the JPEG bytes are passed through untouched).
+
+```sh
+./run_web.sh --port /dev/serial/by-id/usb-SEGGER_J-Link_001051093599-if00
+# then open http://127.0.0.1:8080/
+./run_web.sh --replay capture.bin      # no hardware; controls are inert
+```
+
+Options: `--port` (default: auto-detect), `--baud 1000000`, `--http-port 8080`,
+`--host 127.0.0.1`, `--replay FILE` (looped; `--replay-rate` in kB/s).
+
+| Endpoint | |
+|---|---|
+| `GET /` | the UI (`#stream #fps #kbps #loss #rssi #snr #quality #res #apply`) |
+| `GET /stream` | MJPEG (`multipart/x-mixed-replace`), latest frame only |
+| `GET /snapshot.jpg` | most recent frame |
+| `GET /api/status` | JSON: fps, kbps, loss_pct, width/height/res, jpeg_quality, target_fps, mcs, rssi_dbm, snr_db, crc_errors, pdc_crc_err, resyncs, last_frame_age_ms, jpeg_size, ... |
+| `POST /api/control` | `{"quality":6}`, `{"res":"vga"}`, `{"fps":4}`, `{"mcs":2}`, `{"power":9}`; keys may be combined. Waits for the transmitter's ACK and returns `{"ok":..,"results":[{"acked":..,"result":..}]}` |
+
+Quality is the JPEG quantiser (4..63, **lower = sharper**; the UI offers 4..30).
+Presets: *quality first* = VGA, q6, 4 fps; *smooth* = QVGA, q12, 15 fps.
+A control request takes about 1.3 s (the ACK arrives in the video stream).
+Hardware-free test: `./.venv/bin/python web_selftest.py`.

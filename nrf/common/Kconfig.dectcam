@@ -4,7 +4,7 @@
 # ends of the link. Several of them (MCS, packet length, network ID, carrier)
 # MUST match on both boards or nothing is received at all.
 #
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: GPL-3.0-only
 
 menu "DECT camera link"
 

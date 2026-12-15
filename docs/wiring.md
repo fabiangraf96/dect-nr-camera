@@ -134,7 +134,7 @@ pads, so nothing is given up by using it.
 Both are free and boot-safe, but `GPIO1` sits on row 3 of the right-hand
 header while TX/RX/RTS/GND sit on rows 5/16/17/20 — an 18-row span that does
 not fit on a 17-row breadboard without a pin hanging unsupported off one end.
-`GPIO41` sits on row 6, which brings the span down to 17 rows (4–20) and
+`GPIO41` sits on row 6, which brings the span down to 16 rows (5–20) and
 nothing is left dangling. See [Breadboard footprint](#breadboard-footprint).
 
 ## Why these nRF9151 pins
@@ -217,10 +217,13 @@ and `P0.23`–`P0.25` on VCOM1, `P0.20`–`P0.22` and `P0.26` on spi3, `P0.28` o
 the button and `P0.29`–`P0.31` on the LEDs; that leaves `P0.13`–`P0.16`,
 `P0.18`, `P0.19` and `P0.27`. The right-hand header carries `P0.00`–`P0.12`.
 
-> **VDD_IO on the EK has not been measured.** The 3.0 V / 1.8 V argument above
-> applies here too and the same no-meter diagnostic works — see
-> [Telling a 3.0 V rail from a 1.8 V one](#telling-a-30-v-rail-from-a-18-v-one-without-a-meter).
-> Fit the 1 kΩ resistors and the wiring is safe either way.
+> **VDD_IO on the EK is set to 3.0 V by the board overlay** (both nPM1300 bucks,
+> see `nrf/tx/boards/nrf9131ek_nrf9131_ns.overlay`), and was measured at the
+> header VDD pin with the camera unplugged. The 3.0 V / 1.8 V argument above
+> still applies; the no-meter diagnostic in
+> [Telling a 3.0 V rail from a 1.8 V one](#telling-a-30-v-rail-from-a-18-v-one-without-a-meter)
+> remains the check for a mis-set rail. Fit the 1 kΩ resistors and the wiring is
+> safe either way.
 
 ## Breadboard footprint
 
@@ -385,7 +388,7 @@ Do not connect everything at once.
    should show the frame counter climbing. With flow control on and nothing
    wired yet, expect the stall message above — that is the expected result, not
    a fault.
-2. Flash both DKs and confirm the DECT link with the transmitter's built-in
+2. Flash both radio boards (DKs or EKs) and confirm the DECT link with the transmitter's built-in
    test pattern, no camera involved.
 3. Only then wire the two together and run the full chain.
 

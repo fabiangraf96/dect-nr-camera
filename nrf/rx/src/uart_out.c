@@ -1,7 +1,7 @@
 /*
  * uart_out.c - buffered UART transmission to the PC over VCOM1.
  *
- * SPDX-License-Identifier: Apache-2.0
+ * SPDX-License-Identifier: GPL-3.0-only
  *
  * The modem callback must return quickly, so it only appends to a ring buffer.
  * A dedicated thread drains that into the UART using the async API, so

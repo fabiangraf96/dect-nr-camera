@@ -1,7 +1,7 @@
 /*
  * main.c - DECT NR+ camera link, transmitter.
  *
- * SPDX-License-Identifier: Apache-2.0
+ * SPDX-License-Identifier: GPL-3.0-only
  *
  * Reads dectcam packets from the camera board over uart2 and retransmits each one
  * verbatim as a DECT NR+ PDC. The packet format is chosen so that exactly one
