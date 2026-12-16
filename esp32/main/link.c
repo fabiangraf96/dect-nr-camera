@@ -16,6 +16,9 @@
 #include "driver/uart.h"
 #include "driver/gpio.h"
 #include "esp_log.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
+#include "freertos/task.h"
 #include "sdkconfig.h"
 
 static const char *TAG = "link";
@@ -54,7 +57,7 @@ static const char *TAG = "link";
  * block the capture task, but small enough that we never build a deep queue
  * of stale video: latency matters more than smoothness here.
  */
-#define TX_RING_SZ (4 * (FRAG_PAYLOAD + DECTCAM_OVERHEAD))
+#define TX_RING_SZ (4 * (FRAG_PAYLOAD + DECTCAM_OVERHEAD) + 256)
 
 /* Refuse to build a configuration whose fragments cannot fit a DECT PDC. */
 _Static_assert(FRAG_PAYLOAD + DECTCAM_OVERHEAD <= 700,
@@ -65,6 +68,17 @@ _Static_assert(FRAG_PAYLOAD <= DECTCAM_MAX_PAYLOAD,
 
 static uint8_t s_pkt[FRAG_PAYLOAD + DECTCAM_OVERHEAD];
 static struct link_stats s_stats;
+
+/* One queued packet; see the comment above write_pkt(). */
+struct tx_item {
+	uint16_t len;
+	uint8_t data[FRAG_PAYLOAD + DECTCAM_OVERHEAD];
+};
+
+#define TX_QUEUE_DEPTH 4
+
+static QueueHandle_t s_txq;
+static void link_tx_task(void *arg);
 
 esp_err_t link_init(void)
 {
@@ -126,6 +140,12 @@ esp_err_t link_init(void)
 		ESP_ERROR_CHECK(uart_driver_install(UART_PORT, 256, TX_RING_SZ, 0, NULL, 0));
 	}
 
+	s_txq = xQueueCreate(TX_QUEUE_DEPTH, sizeof(struct tx_item));
+	if (s_txq == NULL ||
+	    xTaskCreate(link_tx_task, "link_tx", 3072, NULL, 6, NULL) != pdPASS) {
+		return ESP_ERR_NO_MEM;
+	}
+
 #if CONFIG_DECTCAM_BENCH_UART0
 	ESP_LOGW(TAG, "BENCH MODE: stream on uart0 @%d baud, console/log disabled",
 		 UART_BAUD);
@@ -145,49 +165,120 @@ esp_err_t link_init(void)
 	return ESP_OK;
 }
 
+#include "esp_timer.h"
+#if CONFIG_DECTCAM_PROFILE
+/* Accumulated since the last link_prof_take(): time inside write_pkt(), the
+ * part of it spent blocked on a full packet queue, and how often that happened. */
+static uint32_t s_prof_pkt_us, s_prof_wait_us, s_prof_waits, s_prof_pkts;
+
+void link_prof_take(uint32_t *pkt_us, uint32_t *wait_us, uint32_t *waits, uint32_t *pkts)
+{
+	*pkt_us = s_prof_pkt_us;
+	*wait_us = s_prof_wait_us;
+	*waits = s_prof_waits;
+	*pkts = s_prof_pkts;
+	s_prof_pkt_us = s_prof_wait_us = s_prof_waits = s_prof_pkts = 0;
+}
+#endif
+
 /*
- * Write one packet, giving up after a bounded wait.
+ * Packets are handed to a dedicated sender task through a small queue, and the
+ * sender pushes them into the driver with uart_write_bytes(), which is
+ * ISR-driven and keeps the hardware FIFO full.
+ *
+ * This replaces a loop around uart_tx_chars(). That function does NOT use the
+ * driver's TX ring: it only fills the 128-byte hardware FIFO and returns what
+ * fitted, so the old loop could move at most 128 bytes per 2 ms sleep -- about
+ * 64 kB/s -- on a wire that carries 100 kB/s at 1 Mbaud. The FIFO then sat
+ * empty for a third of the time, regardless of the camera or of flow control.
+ *
+ * uart_write_bytes() blocks while the ring is full, which with CTS stuck
+ * deasserted is forever. That is why it runs in the sender task and not in the
+ * capture task: the capture side only ever waits TX_SPACE_TIMEOUT_MS on the
+ * queue, then abandons the frame as before.
+ */
+/*
+ * Wire-rate cap, bytes per second (0 = none). The UART can carry 100 kB/s at
+ * 1 Mbaud, but the receiver's own link to the PC tops out at about the same
+ * figure and starts dropping packets -- and with them whole frames -- once the
+ * stream approaches it, so the sender holds back a little. Adjustable at run
+ * time with `cam rate`.
+ */
+static volatile uint32_t s_rate_bps = CONFIG_DECTCAM_LINK_RATE_BPS;
+
+void link_set_rate(uint32_t bytes_per_s)
+{
+	s_rate_bps = bytes_per_s;
+}
+
+uint32_t link_get_rate(void)
+{
+	return s_rate_bps;
+}
+
+static void link_tx_task(void *arg)
+{
+	static struct tx_item it;
+	int64_t next_us = 0;
+
+	(void)arg;
+	for (;;) {
+		if (xQueueReceive(s_txq, &it, portMAX_DELAY) != pdTRUE) {
+			continue;
+		}
+
+		const uint32_t rate = s_rate_bps;
+
+		if (rate > 0) {
+			const int64_t now = esp_timer_get_time();
+
+			/* No credit for idle time: pace from now if we fell behind. */
+			if (next_us < now - 5000) {
+				next_us = now;
+			}
+			if (next_us - now >= 1000) {
+				vTaskDelay(pdMS_TO_TICKS((next_us - now) / 1000));
+			}
+			next_us += (int64_t)it.len * 1000000 / rate;
+		}
+		uart_write_bytes(UART_PORT, (const char *)it.data, it.len);
+	}
+}
+
+/*
+ * Queue one packet, giving up after a bounded wait.
  * Returns the byte count, or -1 if the link is stalled.
  *
- * uart_tx_chars() rather than uart_write_bytes(): the latter blocks until the
- * whole buffer has been queued, and checking the ring's free space beforehand
- * is not enough of a guard. During bring-up, with the nRF9151 not yet wired,
- * CTS floated deasserted, the hardware never drained the ring, and the capture
- * task hung inside uart_write_bytes() after the first frame -- with the
- * timeout counter still reading zero, so the symptom looked like a camera
- * fault rather than a link one.
- *
- * uart_tx_chars() queues only what currently fits and returns immediately,
- * which makes the deadline below actually apply.
+ * A packet is queued whole or not at all, so the only thing a timeout
+ * abandons is the rest of the frame.
  */
 static int write_pkt(const uint8_t *buf, size_t len)
 {
-	size_t off = 0;
-	int waited_ms = 0;
+	static struct tx_item it;
 
-	while (off < len) {
-		const int n = uart_tx_chars(UART_PORT, (const char *)buf + off, len - off);
+	if (len > sizeof(it.data)) {
+		return -1;
+	}
+	it.len = (uint16_t)len;
+	memcpy(it.data, buf, len);
 
-		if (n < 0) {
-			return -1;
-		}
-		off += (size_t)n;
+#if CONFIG_DECTCAM_PROFILE
+	const int64_t prof_t0 = esp_timer_get_time();
+	const bool prof_full = uxQueueSpacesAvailable(s_txq) == 0;
+#endif
+	const BaseType_t ok = xQueueSend(s_txq, &it, pdMS_TO_TICKS(TX_SPACE_TIMEOUT_MS));
+#if CONFIG_DECTCAM_PROFILE
+	const uint32_t prof_dt = (uint32_t)(esp_timer_get_time() - prof_t0);
 
-		if (off == len) {
-			break;
-		}
-		if (waited_ms >= TX_SPACE_TIMEOUT_MS) {
-			/*
-			 * A partial packet is worse than none: the receiver
-			 * would have to resynchronise on the next magic. The
-			 * caller abandons the frame, so the bytes already
-			 * queued are simply the tail of a frame that will be
-			 * dropped at the far end.
-			 */
-			return -1;
-		}
-		vTaskDelay(pdMS_TO_TICKS(2));
-		waited_ms += 2;
+	s_prof_pkt_us += prof_dt;
+	if (prof_full) {
+		s_prof_wait_us += prof_dt;
+		s_prof_waits++;
+	}
+	s_prof_pkts++;
+#endif
+	if (ok != pdTRUE) {
+		return -1;
 	}
 
 	s_stats.bytes += (uint64_t)len;

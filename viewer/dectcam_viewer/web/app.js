@@ -106,7 +106,7 @@ function preset(res, quality, fps) {
   $("res").value = res; setSlider("quality", quality); setSlider("fpsset", fps);
   applyControls({ res: res, quality: quality, fps: fps });
 }
-$("preset_quality").addEventListener("click", () => preset("vga", 6, 4));
+$("preset_quality").addEventListener("click", () => preset("vga", 6, 5));
 $("preset_smooth").addEventListener("click", () => preset("qvga", 12, 15));
 
 $("snapshot").addEventListener("click", () => {

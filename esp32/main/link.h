@@ -52,6 +52,10 @@ struct link_stats {
 
 void link_get_stats(struct link_stats *out);
 
+/* Cap the UART byte rate (bytes/s, 0 = unlimited). */
+void link_set_rate(uint32_t bytes_per_s);
+uint32_t link_get_rate(void);
+
 /* Payload bytes per fragment, from Kconfig. */
 uint16_t link_frag_payload(void);
 

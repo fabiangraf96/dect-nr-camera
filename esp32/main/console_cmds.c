@@ -37,10 +37,11 @@ int console_streaming_enabled(void)
 static int cmd_cam(int argc, char **argv)
 {
 	if (argc < 2) {
-		printf("usage: cam <res|quality|fps|vflip|hmirror|pause|resume|info> [value]\n");
+		printf("usage: cam <res|quality|fps|rate|vflip|hmirror|pause|resume|info> [value]\n");
 		printf("  res      one of: %s\n", dcam_framesize_names());
 		printf("  quality  4..63 (LOWER is better quality, bigger frames)\n");
 		printf("  fps      1..30 target capture rate\n");
+		printf("  rate     UART byte-rate cap in B/s, 0 = none\n");
 		return 1;
 	}
 
@@ -103,6 +104,12 @@ static int cmd_cam(int argc, char **argv)
 		dcam_set_target_fps(atoi(argv[2]));
 		printf("target fps now %u\n", dcam_target_fps());
 		link_send_meta(dcam_width(), dcam_height(), dcam_quality(), dcam_target_fps());
+		return 0;
+	}
+
+	if (strcmp(sub, "rate") == 0) {
+		link_set_rate((uint32_t)atoi(argv[2]));
+		printf("link rate cap now %lu B/s (0 = none)\n", (unsigned long)link_get_rate());
 		return 0;
 	}
 
@@ -251,7 +258,9 @@ static int cmd_cts(int argc, char **argv)
 	const int pin = CONFIG_DECTCAM_UART_CTS_GPIO;
 	const bool uart_owns = true;
 #else
-	const int pin = CONFIG_DECTCAM_UART_CTS_GPIO;
+	/* The Kconfig symbol only exists with flow control on; this is the
+	 * board's fixed CTS pad (see docs/wiring.md). */
+	const int pin = 41;
 	const bool uart_owns = false;
 
 	/* Not claimed by the UART in this build, so make it a plain input. */

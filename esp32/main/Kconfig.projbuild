@@ -4,7 +4,7 @@ comment "Camera"
 
 choice DECTCAM_FRAMESIZE
     prompt "Initial frame size"
-    default DECTCAM_FRAMESIZE_QVGA
+    default DECTCAM_FRAMESIZE_VGA
     help
       Startup resolution. Changeable at runtime with the `cam res` console
       command; this only sets the power-on default.
@@ -45,10 +45,19 @@ config DECTCAM_JPEG_QUALITY
 config DECTCAM_TARGET_FPS
     int "Target frame rate"
     range 1 30
-    default 15
+    default 5
     help
       Upper bound on capture rate. The link may not sustain it; the actual
       rate is whatever the UART drains.
+
+config DECTCAM_LINK_RATE_BPS
+    int "UART rate cap towards the nRF (bytes/s, 0 = none)"
+    default 80000
+    help
+      1 Mbaud carries at most 100000 B/s. The receiver's own UART to the PC
+      cannot take that much without dropping packets, and one lost fragment
+      costs the whole frame, so the sender is held a little below it.
+      Adjustable at run time with `cam rate N`.
 
 config DECTCAM_XCLK_HZ
     int "Camera XCLK frequency (Hz)"
@@ -215,6 +224,23 @@ config DECTCAM_TEST_PATTERN
       Emits a generated JPEG without touching the camera. Useful for bringing
       up the radio link before the camera is wired, and for isolating camera
       faults from link faults.
+
+config DECTCAM_PROFILE
+    bool "Profile the capture and UART send path"
+    default n
+    help
+      Adds per-interval timing to the periodic stats line: time waiting in
+      esp_camera_fb_get(), time spent sending, and time slept waiting for
+      room in the UART TX ring. Cheap, but off by default.
+
+config DECTCAM_SYNTH_BYTES
+    int "Synthetic frame size for TEST_PATTERN mode (0 = tiny built-in JPEG)"
+    default 0
+    depends on DECTCAM_TEST_PATTERN
+    help
+      With a non-zero value the test-pattern mode sends dummy "frames" of this
+      many bytes as fast as the link drains, to measure the maximum
+      ESP32 -> nRF throughput with the real protocol and flow control.
 
 config DECTCAM_BENCH_UART0
     bool "Bench mode: stream out of UART0 instead of the nRF link"

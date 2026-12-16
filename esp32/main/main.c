@@ -28,7 +28,7 @@
 
 static const char *TAG = "main";
 
-#if CONFIG_DECTCAM_TEST_PATTERN
+#if CONFIG_DECTCAM_TEST_PATTERN && CONFIG_DECTCAM_SYNTH_BYTES == 0
 /*
  * A tiny valid JPEG (solid grey 8x8) used to exercise the link before the
  * camera is wired. A frame counter is drawn into the comment segment so the
@@ -62,9 +62,27 @@ static const uint8_t k_test_jpeg[] = {
 };
 #endif
 
+#if CONFIG_DECTCAM_TEST_PATTERN && CONFIG_DECTCAM_SYNTH_BYTES > 0
+static uint8_t s_synth[CONFIG_DECTCAM_SYNTH_BYTES];
+#endif
+
+#if CONFIG_DECTCAM_PROFILE
+void link_prof_take(uint32_t *pkt_us, uint32_t *wait_us, uint32_t *waits, uint32_t *pkts);
+#endif
+
 static void stream_task(void *arg)
 {
 	(void)arg;
+
+#if CONFIG_DECTCAM_PROFILE
+	int64_t prof_grab_us = 0, prof_send_us = 0;
+#endif
+#if CONFIG_DECTCAM_TEST_PATTERN && CONFIG_DECTCAM_SYNTH_BYTES > 0
+	s_synth[0] = 0xFF;
+	s_synth[1] = 0xD8;
+	s_synth[sizeof(s_synth) - 2] = 0xFF;
+	s_synth[sizeof(s_synth) - 1] = 0xD9;
+#endif
 
 	uint16_t frame_id = 0;
 	int64_t last_meta_us = 0;
@@ -107,10 +125,18 @@ static void stream_task(void *arg)
 		}
 
 #if CONFIG_DECTCAM_TEST_PATTERN
+#if CONFIG_DECTCAM_SYNTH_BYTES > 0
+		const uint8_t *jpeg = s_synth;
+		const size_t jlen = sizeof(s_synth);
+#else
 		const uint8_t *jpeg = k_test_jpeg;
 		const size_t jlen = sizeof(k_test_jpeg);
+#endif
 #else
 		struct dcam_frame f;
+#if CONFIG_DECTCAM_PROFILE
+		const int64_t prof_g0 = esp_timer_get_time();
+#endif
 
 		if (dcam_grab(&f) != ESP_OK) {
 			ESP_LOGW(TAG, "frame grab failed");
@@ -119,9 +145,18 @@ static void stream_task(void *arg)
 		}
 		const uint8_t *jpeg = f.buf;
 		const size_t jlen = f.len;
+#if CONFIG_DECTCAM_PROFILE
+		prof_grab_us += esp_timer_get_time() - prof_g0;
+#endif
 #endif
 
+#if CONFIG_DECTCAM_PROFILE
+		const int64_t prof_s0 = esp_timer_get_time();
+#endif
 		const int nfrag = link_send_frame(frame_id, jpeg, jlen);
+#if CONFIG_DECTCAM_PROFILE
+		prof_send_us += esp_timer_get_time() - prof_s0;
+#endif
 
 		if (nfrag > 0) {
 			frames_since_stats++;
@@ -161,6 +196,20 @@ static void stream_task(void *arg)
 				 dcam_width(), dcam_height(), dcam_quality(),
 				 age_n ? (age_sum_us / age_n / 1000) : 0LL, age_max_us / 1000,
 				 (unsigned long)esp_get_free_heap_size());
+#if CONFIG_DECTCAM_PROFILE
+			{
+				uint32_t pkt_us, wait_us, waits, pkts;
+
+				link_prof_take(&pkt_us, &wait_us, &waits, &pkts);
+				ESP_LOGI(TAG,
+					 "prof: grab %lld ms, send %lld ms, in-pkt %lu ms "
+					 "(ring-wait %lu ms, %lu waits), %lu pkts, of %.0f ms",
+					 prof_grab_us / 1000, prof_send_us / 1000,
+					 (unsigned long)pkt_us / 1000, (unsigned long)wait_us / 1000,
+					 (unsigned long)waits, (unsigned long)pkts, secs * 1000.0);
+				prof_grab_us = prof_send_us = 0;
+			}
+#endif
 			frames_since_stats = 0;
 			bytes_since_stats = 0;
 			age_sum_us = 0;

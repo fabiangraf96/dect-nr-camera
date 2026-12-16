@@ -82,7 +82,7 @@ hardware, 1 Mbaud without RTS/CTS loses 13 % of bytes, with it none.
 
 ```
 14.8 fps    39.9 kB/s
-320x240  q6  target 15 fps
+640x480  q6  target 5 fps
 frames 177  lost 0 (0.0%)
 rssi -18.5 dBm  snr 23.75 dB
 ```
@@ -176,6 +176,6 @@ Options: `--port` (default: auto-detect), `--baud 1000000`, `--http-port 8080`,
 | `POST /api/control` | `{"quality":6}`, `{"res":"vga"}`, `{"fps":4}`, `{"mcs":2}`, `{"power":9}`; keys may be combined. Waits for the transmitter's ACK and returns `{"ok":..,"results":[{"acked":..,"result":..}]}` |
 
 Quality is the JPEG quantiser (4..63, **lower = sharper**; the UI offers 4..30).
-Presets: *quality first* = VGA, q6, 4 fps; *smooth* = QVGA, q12, 15 fps.
+Presets: *quality first* (the default) = VGA, q6, 5 fps; *smooth* = QVGA, q12, 15 fps.
 A control request takes about 1.3 s (the ACK arrives in the video stream).
 Hardware-free test: `./.venv/bin/python web_selftest.py`.
