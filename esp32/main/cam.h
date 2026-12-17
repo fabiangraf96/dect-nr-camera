@@ -59,6 +59,14 @@ uint16_t dcam_height(void);
 uint8_t dcam_quality(void);
 uint8_t dcam_target_fps(void);
 
+/*
+ * Frames older than this at grab time are returned to the driver unused and
+ * the next (fresh) one is taken instead. 0 disables. Counts what was dropped.
+ */
+void dcam_set_stale_ms(uint32_t ms);
+uint32_t dcam_stale_ms(void);
+uint32_t dcam_stale_dropped(void);
+
 /* Human-readable list of accepted framesize names, for the console help. */
 const char *dcam_framesize_names(void);
 

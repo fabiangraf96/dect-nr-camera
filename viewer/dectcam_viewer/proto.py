@@ -48,6 +48,7 @@ TYPE_CTRL = 4
 TYPE_RADIO_CFG = 5
 
 META_LEN = 8
+META_EXT_LEN = 16
 STATS_LEN = 20
 # Base layout plus the receiver diagnostics (docs/protocol.md, type 3).
 STATS_EXT_LEN = 40
@@ -148,10 +149,18 @@ class Meta:
     jpeg_quality: int
     target_fps: int
     max_payload: int
+    # Optional extension (16-byte META): ESP32 ms clock when queued, sensor
+    # age of the last frame, flags (bit0: stale frames dropped). None if absent.
+    tx_ms: "int | None" = None
+    age_ms: "int | None" = None
+    flags: "int | None" = None
 
     @classmethod
     def unpack(cls, b: bytes) -> "Meta":
         w, h, q, f, mp = struct.unpack("<HHBBH", b[:META_LEN])
+        if len(b) >= META_EXT_LEN:
+            tx, age, fl = struct.unpack("<IHH", b[META_LEN:META_EXT_LEN])
+            return cls(w, h, q, f, mp, tx, age, fl)
         return cls(w, h, q, f, mp)
 
     def pack(self) -> bytes:

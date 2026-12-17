@@ -113,6 +113,13 @@ static int cmd_cam(int argc, char **argv)
 		return 0;
 	}
 
+	if (strcmp(sub, "stale") == 0) {
+		dcam_set_stale_ms((uint32_t)atoi(argv[2]));
+		printf("stale-frame drop threshold now %lu ms (0 = off)\n",
+		       (unsigned long)dcam_stale_ms());
+		return 0;
+	}
+
 	if (strcmp(sub, "vflip") == 0) {
 		dcam_set_vflip(atoi(argv[2]) != 0);
 		return 0;

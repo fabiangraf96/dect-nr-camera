@@ -18,6 +18,7 @@ class _Partial:
     frag_cnt: int
     frags: Dict[int, bytes] = field(default_factory=dict)
     first_seen: float = field(default_factory=time.monotonic)
+    last_seen: float = field(default_factory=time.monotonic)
 
     @property
     def complete(self) -> bool:
@@ -43,7 +44,9 @@ class Reassembler:
     frame takes ~0.2 s, so 2 s is generous.
     """
 
-    def __init__(self, timeout: float = 2.0, max_pending: int = 8) -> None:
+    def __init__(self, timeout: float = 1.5, max_pending: int = 8) -> None:
+        self.current_id = 0
+        self.last_xfer_s = 0.0
         self._pending: Dict[int, _Partial] = {}
         self._timeout = timeout
         self._max_pending = max_pending
@@ -86,9 +89,22 @@ class Reassembler:
         if pkt.frag_idx in p.frags:
             self.n_frags_dup += 1
         p.frags[pkt.frag_idx] = pkt.payload
+        p.last_seen = time.monotonic()
+        self.current_id = pkt.frame_id
+
+        # Fragments of one frame are never interleaved with a later frame's
+        # (the camera sends them in order over a single FIFO path), so once
+        # frame N is arriving every older incomplete frame is lost for good.
+        # Writing it off now, instead of after a timeout, keeps the loss count
+        # honest and the pending table tiny.
+        for fid in [f for f in self._pending if f != pkt.frame_id
+                    and 0 < ((pkt.frame_id - f) & 0xFFFF) < 0x8000]:
+            del self._pending[fid]
+            self.n_frames_dropped += 1
 
         if p.complete:
             del self._pending[pkt.frame_id]
+            self.last_xfer_s = p.last_seen - p.first_seen
             jpeg = p.assemble()
             if self._looks_like_jpeg(jpeg):
                 self.n_frames_ok += 1
@@ -107,7 +123,10 @@ class Reassembler:
 
     def _expire(self) -> None:
         now = time.monotonic()
-        dead = [fid for fid, p in self._pending.items() if now - p.first_seen > self._timeout]
+        # Idle time since the last fragment, not age since the first: a large
+        # frame legitimately takes seconds to trickle in over a ~80 kB/s link
+        # (QXGA q4 is ~145 kB, 1.8 s), and must not be killed mid-arrival.
+        dead = [fid for fid, p in self._pending.items() if now - p.last_seen > self._timeout]
         # Also bound memory if frame_ids are churning faster than the timeout.
         if len(self._pending) > self._max_pending:
             oldest = sorted(self._pending.items(), key=lambda kv: kv[1].first_seen)
@@ -115,6 +134,25 @@ class Reassembler:
         for fid in set(dead):
             self._pending.pop(fid, None)
             self.n_frames_dropped += 1
+
+    def tick(self) -> None:
+        """Expire stalled frames even when no packets are arriving."""
+        self._expire()
+
+    def progress(self) -> Optional[dict]:
+        """State of the frame currently arriving, or None if none is."""
+        if not self._pending:
+            return None
+        fid = self.current_id if self.current_id in self._pending else next(iter(self._pending))
+        p = self._pending[fid]
+        now = time.monotonic()
+        return {
+            "frame_id": fid,
+            "got": len(p.frags),
+            "total": p.frag_cnt,
+            "elapsed_ms": int((now - p.first_seen) * 1000),
+            "idle_ms": int((now - p.last_seen) * 1000),
+        }
 
     @property
     def loss_pct(self) -> float:

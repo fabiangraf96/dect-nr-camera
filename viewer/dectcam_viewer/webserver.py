@@ -45,6 +45,10 @@ STATIC_TYPES = {
 
 BOUNDARY = "dectcamframe"
 
+#: Seed for the "expected size" table (key "WxH/quality", bytes), measured on
+#: the OV3660; replaced by live averages as frames of that kind arrive.
+SIZE_SEED: Dict[str, float] = {}
+
 #: Averaging window for the fps and kB/s figures.
 RATE_WINDOW_S = 2.0
 
@@ -129,6 +133,25 @@ class Hub:
         self.frame_ts = 0.0
         self.frame_id = 0
 
+        # Link backlog: FRAME_META carries the ESP32's ms clock at the moment
+        # it was queued. (PC arrival - ESP stamp) is an unknown constant plus
+        # the queueing delay, so its excess over the smallest value seen in
+        # the last 10 minutes is the delay standing in the link right now.
+        self._last_byte_t = time.monotonic()
+        self.n_loop_errors = 0
+        self.last_loop_error = ""
+        self._off: "collections.deque[Tuple[float, float]]" = collections.deque()
+        self._last_tx_ms: Optional[int] = None
+        self._backlog_hist: "collections.deque[Tuple[float, float]]" = collections.deque()
+        self.backlog_ms: Optional[float] = None
+        self.esp_age_ms: Optional[int] = None
+        self.esp_flags: Optional[int] = None
+        self._gaps: "collections.deque[float]" = collections.deque(maxlen=8)
+        self._in_freeze = False
+        self.n_freezes = 0
+        self._peak_kbps: "collections.deque[Tuple[float, float]]" = collections.deque()
+        self._sizes: Dict[str, float] = dict(SIZE_SEED)
+
         self._frame_times: "collections.deque[float]" = collections.deque()
         self._byte_marks: "collections.deque[Tuple[float, int]]" = collections.deque()
         self._started = time.monotonic()
@@ -152,25 +175,75 @@ class Hub:
     # -- reader thread ---------------------------------------------------
     def _run(self) -> None:
         while not self._stop.is_set():
+            try:
+                self._step()
+            except Exception as e:  # noqa: BLE001 - the reader must never die
+                self.n_loop_errors += 1
+                self.last_loop_error = repr(e)
+                time.sleep(0.05)
+
+    def _step(self) -> None:
+        if True:
             data = self.source.read(0.1)
             if not data:
                 if self._loop_replay and getattr(self.source, "exhausted", False):
                     self.source._pos = 0  # noqa: SLF001 - restart the capture
                 with self.lock:
                     self.ctrl.tick()
-                continue
+                    self.reasm.tick()
+                    self._watch(time.monotonic())
+                return
+            self._last_byte_t = time.monotonic()
             with self.lock:
                 now = time.monotonic()
                 if not self._byte_marks or now - self._byte_marks[-1][0] >= 0.1:
                     self._byte_marks.append((now, self.decoder.n_bytes))
                 for pkt in self.decoder.feed(data):
                     self.ctrl.on_packet(pkt)
+                    if pkt.type == proto.TYPE_FRAME_META:
+                        self._on_meta(now, pkt)
                     for fr in self.reasm.push(pkt):
                         self._publish(fr.frame_id, fr.jpeg)
                 self.ctrl.tick()
+                self._watch(now)
+
+    def _on_meta(self, now: float, pkt) -> None:
+        if len(pkt.payload) < proto.META_EXT_LEN:
+            return
+        m = proto.Meta.unpack(pkt.payload)
+        self.esp_age_ms, self.esp_flags = m.age_ms, m.flags
+        if self._last_tx_ms is not None and m.tx_ms + 5000 < self._last_tx_ms:
+            self._off.clear()  # the ESP32 rebooted; its clock restarted
+            self._backlog_hist.clear()
+        self._last_tx_ms = m.tx_ms
+        self._off.append((now, now * 1000.0 - m.tx_ms))
+        while self._off and now - self._off[0][0] > 600.0:
+            self._off.popleft()
+        base = min(o for _, o in self._off)
+        self.backlog_ms = self._off[-1][1] - base
+        self._backlog_hist.append((now, self.backlog_ms))
+        while self._backlog_hist and now - self._backlog_hist[0][0] > 10.0:
+            self._backlog_hist.popleft()
+
+    def _watch(self, now: float) -> None:
+        """Count a freeze once per stall: no frame for >1 s and >2.5x the usual gap."""
+        if self._in_freeze or not self.frame_ts:
+            return
+        typ = sorted(self._gaps)[len(self._gaps) // 2] if self._gaps else 0.4
+        if now - self.frame_ts > max(1.0, 2.5 * typ):
+            self._in_freeze = True
+            self.n_freezes += 1
 
     def _publish(self, frame_id: int, jpeg: bytes) -> None:
         now = time.monotonic()
+        if self.frame_ts:
+            self._gaps.append(now - self.frame_ts)
+        self._in_freeze = False
+        meta = self.ctrl.meta or self.reasm.meta
+        if meta:
+            key = f"{meta.width}x{meta.height}/{meta.jpeg_quality}"
+            old = self._sizes.get(key)
+            self._sizes[key] = len(jpeg) if old is None else 0.7 * old + 0.3 * len(jpeg)
         self._frame_times.append(now)
         with self.cond:
             self.frame = jpeg
@@ -221,8 +294,41 @@ class Hub:
                 age = int((now - self.frame_ts) * 1000) if self.frame else None
                 nframes = self.frame_seq
 
+            # Link capacity estimate: best rate seen over the last 2 minutes,
+            # so the "expected frame time" does not collapse at light load.
+            pk = self._peak_kbps
+            pk.append((now, kbps))
+            while pk and now - pk[0][0] > 120.0:
+                pk.popleft()
+            peak = max(k for _, k in pk)
+            link_kbps = peak if peak >= 50.0 else 80.0
+            prog = self.reasm.progress()
+            if prog:
+                prog["pct"] = round(100.0 * prog["got"] / max(prog["total"], 1), 1)
+            bl_max = max((b for _, b in self._backlog_hist), default=None)
+            since = int((now - self.frame_ts) * 1000) if self.frame_ts else None
+            est_ms = int(jpeg_size / link_kbps) if jpeg_size else None  # B / (kB/s) = ms
             total = self.reasm.n_frames_ok + self.reasm.n_frames_dropped
+            stalled_s = now - self._last_byte_t
             return {
+                "serial_stalled": stalled_s > 2.0,
+                "serial_silent_s": round(stalled_s, 1),
+                "serial_errors": getattr(self.source, "_errors", 0),
+                "serial_last_error": getattr(self.source, "last_error", "") or self.last_loop_error,
+                "reader_errors": self.n_loop_errors,
+                "backlog_ms": None if self.backlog_ms is None else int(self.backlog_ms),
+                "backlog_max_ms": None if bl_max is None else int(bl_max),
+                "esp_age_ms": self.esp_age_ms,
+                "stale_drop": None if self.esp_flags is None else bool(self.esp_flags & 1),
+                "latency_est_ms": (None if self.backlog_ms is None or self.esp_age_ms is None
+                                   else int(self.backlog_ms + self.esp_age_ms)),
+                "since_frame_ms": since,
+                "freezes": self.n_freezes,
+                "xfer_ms": int(self.reasm.last_xfer_s * 1000),
+                "progress": prog,
+                "link_kBps": round(link_kbps, 1),
+                "est_frame_ms": est_ms,
+                "size_table": {k: int(v) for k, v in self._sizes.items()},
                 "fps": round(fps, 2),
                 "kbps": round(kbps, 1),
                 "frames_ok": self.reasm.n_frames_ok,
@@ -329,6 +435,12 @@ class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     hub: Hub  # set on the server class
 
+    def setup(self) -> None:
+        super().setup()
+        # Bounded socket I/O for every client: a dead or stalled browser can
+        # block one handler thread for seconds, never indefinitely.
+        self.request.settimeout(10.0)
+
     def log_message(self, fmt, *args):  # noqa: A003 - keep the console quiet
         if getattr(self.server, "verbose", False):
             sys.stderr.write("%s - %s\n" % (self.address_string(), fmt % args))
@@ -365,7 +477,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._stream()
             else:
                 self._json(404, {"error": "not found"})
-        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+        except (OSError, ValueError):  # client went away / timed out; never fatal
             self.close_connection = True
 
     def do_POST(self) -> None:  # noqa: N802
@@ -382,8 +494,13 @@ class Handler(BaseHTTPRequestHandler):
         try:
             code, obj = self._hub.control(body)
             self._json(code, obj)
-        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+        except OSError:
             self.close_connection = True
+        except Exception as e:  # noqa: BLE001 - e.g. serial write failure
+            try:
+                self._json(500, {"ok": False, "error": repr(e)})
+            except OSError:
+                self.close_connection = True
 
     def _static(self, name: str) -> None:
         ctype = STATIC_TYPES.get(name)
@@ -407,6 +524,14 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Connection", "close")
         self.end_headers()
         self.close_connection = True
+        # Never let a stuck client pin the thread or a growing send buffer
+        # (that would be hidden latency): bounded write time, no Nagle.
+        try:
+            import socket
+            self.connection.settimeout(5.0)
+            self.connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        except OSError:
+            pass
         seq = 0
         while not self._hub._stop.is_set():  # noqa: SLF001
             seq, jpeg = self._hub.wait_frame(seq, 1.0)
@@ -426,6 +551,14 @@ class Handler(BaseHTTPRequestHandler):
 class Server(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
+
+    def handle_error(self, request, client_address) -> None:  # noqa: D401
+        # Client disconnects (reset, aborted, broken pipe, timeout) are routine
+        # for an MJPEG server; anything else is logged but still not fatal.
+        exc = sys.exc_info()[1]
+        if isinstance(exc, (OSError, ValueError)):
+            return
+        super().handle_error(request, client_address)
 
     def __init__(self, addr, hub: Hub, verbose: bool = False) -> None:
         super().__init__(addr, Handler)
@@ -468,7 +601,13 @@ def main(argv=None) -> int:
     print(f"dectcam web viewer: http://{args.host}:{srv.server_address[1]}/  "
           f"(source: {source.port})", flush=True)
     try:
-        srv.serve_forever(poll_interval=0.25)
+        while True:
+            try:
+                srv.serve_forever(poll_interval=0.25)
+                break
+            except Exception as e:  # noqa: BLE001 - keep serving
+                print(f"server loop error, continuing: {e!r}", file=sys.stderr, flush=True)
+                time.sleep(0.5)
     except KeyboardInterrupt:
         pass
     finally:

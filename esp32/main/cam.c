@@ -55,6 +55,21 @@ static const char *TAG = "cam";
 static uint8_t s_quality = CONFIG_DECTCAM_JPEG_QUALITY;
 static uint8_t s_target_fps = CONFIG_DECTCAM_TARGET_FPS;
 static uint16_t s_width, s_height;
+static volatile uint32_t s_stale_ms = 100;
+static volatile uint32_t s_stale_dropped;
+
+void dcam_set_stale_ms(uint32_t ms)
+{
+	s_stale_ms = ms;
+}
+uint32_t dcam_stale_ms(void)
+{
+	return s_stale_ms;
+}
+uint32_t dcam_stale_dropped(void)
+{
+	return s_stale_dropped;
+}
 
 /*
  * Orientation is held here rather than only in Kconfig because the sensor is
@@ -269,6 +284,24 @@ esp_err_t dcam_grab(struct dcam_frame *out)
 	xSemaphoreTake(s_cam_lock, portMAX_DELAY);
 
 	camera_fb_t *fb = esp_camera_fb_get();
+
+	/*
+	 * With two buffers and GRAB_WHEN_EMPTY the buffer that filled while the
+	 * previous frame was being sent is up to one send time old. When the
+	 * link is the bottleneck that is pure delay, so discard it once and
+	 * wait for a fresh frame (the driver refills the returned buffer).
+	 */
+	if (fb != NULL && s_stale_ms > 0) {
+		const int64_t age_us = esp_timer_get_time() -
+				       ((int64_t)fb->timestamp.tv_sec * 1000000 +
+					fb->timestamp.tv_usec);
+
+		if (age_us > (int64_t)s_stale_ms * 1000) {
+			esp_camera_fb_return(fb);
+			s_stale_dropped++;
+			fb = esp_camera_fb_get();
+		}
+	}
 
 	if (fb == NULL) {
 		xSemaphoreGive(s_cam_lock);

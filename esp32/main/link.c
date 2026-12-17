@@ -12,6 +12,7 @@
 
 #include "link.h"
 #include "dectcam_proto.h"
+#include "cam.h"
 
 #include "driver/uart.h"
 #include "driver/gpio.h"
@@ -338,6 +339,13 @@ int link_send_frame(uint16_t frame_id, const uint8_t *jpeg, size_t len)
 	return nfrag;
 }
 
+static volatile uint16_t s_last_age_ms;
+
+void link_note_age(uint32_t ms)
+{
+	s_last_age_ms = ms > 65535 ? 65535 : (uint16_t)ms;
+}
+
 esp_err_t link_send_meta(uint16_t width, uint16_t height, uint8_t quality, uint8_t fps)
 {
 	struct dectcam_meta m = {
@@ -347,9 +355,10 @@ esp_err_t link_send_meta(uint16_t width, uint16_t height, uint8_t quality, uint8
 		.target_fps = fps,
 		.max_payload = FRAG_PAYLOAD,
 	};
-	uint8_t body[DECTCAM_META_LEN];
+	uint8_t body[DECTCAM_META_EXT_LEN];
 
-	dectcam_meta_pack(body, &m);
+	dectcam_meta_ext_pack(body, &m, (uint32_t)(esp_timer_get_time() / 1000), s_last_age_ms,
+			      dcam_stale_ms() ? 1u : 0u);
 
 	const size_t plen = dectcam_encode(s_pkt, sizeof(s_pkt), DECTCAM_TYPE_FRAME_META, 0, 0, 0,
 					   body, sizeof(body));

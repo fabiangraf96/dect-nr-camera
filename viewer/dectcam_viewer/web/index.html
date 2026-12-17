@@ -18,6 +18,11 @@
   <section class="video">
     <img id="stream" src="/stream" alt="live stream">
     <div id="nosignal" class="nosignal hidden">no frames</div>
+    <div id="serialwarn" class="serialwarn hidden"></div>
+    <div id="waiting" class="waiting hidden">
+      <span id="waiting_txt">waiting for frame</span>
+      <div class="bar"><div id="waiting_bar"></div></div>
+    </div>
   </section>
 
   <aside>
@@ -37,6 +42,19 @@
         <dt>resyncs</dt><dd id="resync">–</dd>
         <dt>frame age</dt><dd><span id="age">–</span> <small>ms</small></dd>
       </dl>
+    </section>
+
+    <section class="card">
+      <h2>Delay</h2>
+      <dl class="grid">
+        <dt>est. delay</dt><dd><span id="lat">–</span> <small>ms</small> <small class="muted" title="camera age + link backlog, relative to an idle link; add one frame transfer time and the browser">(+ frame time)</small></dd>
+        <dt>link backlog</dt><dd><span id="backlog">–</span> <small>ms</small> <small class="muted">(max <span id="backlog_max">–</span>)</small></dd>
+        <dt>camera age</dt><dd><span id="espage">–</span> <small>ms</small></dd>
+        <dt>frame time</dt><dd><span id="xfer">–</span> <small>ms</small> <small class="muted">(expected <span id="estframe">–</span>)</small></dd>
+        <dt>since last frame</dt><dd><span id="since">–</span> <small>ms</small></dd>
+        <dt>freezes</dt><dd id="freezes">–</dd>
+      </dl>
+      <div id="expect" class="muted small"></div>
     </section>
 
     <section class="card">
@@ -65,7 +83,8 @@
       </div>
       <div class="row">
         <label for="fpsset">Frame rate</label>
-        <div class="slider"><input id="fpsset" type="range" min="1" max="15" step="1" value="5"><output id="fpsset_v">5</output></div>
+        <div class="slider"><input id="fpsset" type="range" min="1" max="30" step="1" value="5"><output id="fpsset_v">5</output></div>
+        <small class="muted">30 = as fast as the link allows</small>
       </div>
       <div class="row">
         <label for="mcs_set">MCS</label>
@@ -76,8 +95,11 @@
       </div>
       <div class="buttons">
         <button id="apply" class="primary">Apply</button>
+        <button id="preset_lowlat" title="HVGA, quality 10, up to 10 fps: lowest delay">Low latency</button>
+        <button id="preset_balanced" title="VGA, quality 8, up to 8 fps">Balanced</button>
         <button id="preset_quality" title="VGA, quality 6, 5 fps">Quality first</button>
         <button id="preset_smooth" title="QVGA, quality 12, 15 fps">Smooth</button>
+        <button id="preset_max" title="QXGA 2048x1536, quality 8: about 1 frame per second">Max quality</button>
         <button id="snapshot">Snapshot</button>
       </div>
       <div id="ctrl_result" class="result muted">–</div>

@@ -30,12 +30,44 @@ async function pollStatus() {
     $("age").textContent = fmt(s.last_frame_age_ms);
     $("source").textContent = s.source || "";
 
-    const live = s.last_frame_age_ms !== null && s.last_frame_age_ms < 2000;
-    $("conn").textContent = live ? "live" : "no video";
-    $("conn").className = "pill " + (live ? "ok" : "bad");
-    $("nosignal").classList.toggle("hidden", live);
+    $("lat").textContent = fmt(s.latency_est_ms);
+    $("backlog").textContent = fmt(s.backlog_ms);
+    $("backlog_max").textContent = fmt(s.backlog_max_ms);
+    $("espage").textContent = fmt(s.esp_age_ms);
+    $("xfer").textContent = fmt(s.xfer_ms);
+    $("estframe").textContent = s.est_frame_ms == null ? "–" : (s.est_frame_ms / 1000).toFixed(2) + " s";
+    $("since").textContent = fmt(s.since_frame_ms);
+    $("freezes").textContent = fmt(s.freezes);
+    updateExpect(s);
 
-    for (const id of ["apply", "preset_quality", "preset_smooth"]) $(id).disabled = busy || !s.can_control;
+    // A big frame legitimately takes seconds over this link. Only call it "no
+    // frames" when not even fragments are arriving; otherwise keep the last
+    // picture visible and show how far the next one is.
+    const since = s.since_frame_ms;
+    const prog = s.progress;
+    const expect = Math.max(1000, 1.5 * (s.est_frame_ms || 0));
+    const live = since !== null && since < Math.max(3000, 2 * expect);
+    const arriving = prog && prog.idle_ms < 1500;
+    const dead = since === null ? !arriving : (since > 5000 && !arriving);
+    const stalled = s.serial_stalled === true;
+    $("serialwarn").classList.toggle("hidden", !stalled);
+    if (stalled) $("serialwarn").textContent =
+      `serial stalled: no bytes from the receiver for ${s.serial_silent_s} s (viewer waiting / reconnecting)` +
+      (s.serial_last_error ? ` — ${s.serial_last_error}` : "");
+    $("conn").textContent = dead ? "no video" : (since !== null && since > expect ? "waiting" : "live");
+    $("conn").className = "pill " + (dead ? "bad" : (live ? "ok" : "warn"));
+    $("nosignal").classList.toggle("hidden", !dead || since !== null);
+    const wait = since !== null && since > expect;
+    $("waiting").classList.toggle("hidden", !(wait || (since === null && arriving)));
+    if (wait || arriving) {
+      const pct = prog ? prog.pct : 0;
+      $("waiting_txt").textContent = `waiting for frame ${(since === null ? 0 : since / 1000).toFixed(1)} s` +
+        (prog ? ` · ${pct.toFixed(0)} % (${prog.got}/${prog.total})` : " · no data");
+      $("waiting_bar").style.width = pct + "%";
+    }
+
+    for (const id of ["apply", "preset_quality", "preset_smooth", "preset_lowlat", "preset_balanced", "preset_max"])
+      $(id).disabled = busy || !s.can_control;
     if (!s.can_control && !busy) $("ctrl_result").textContent = "replay mode: controls are inert";
 
     // Mirror the camera's actual settings into the controls, unless the user
@@ -44,9 +76,27 @@ async function pollStatus() {
     if (!dirty.has("res") && s.res) $("res").value = s.res;
     if (!dirty.has("fps") && s.target_fps) setSlider("fpsset", s.target_fps);
   } catch (e) {
-    $("conn").textContent = "server unreachable";
+    $("conn").textContent = "viewer reconnecting…";
+    $("serialwarn").classList.remove("hidden");
+    $("serialwarn").textContent = "viewer server not answering — reconnecting (it may be restarting)";
     $("conn").className = "pill bad";
   }
+}
+
+const RES_WH = { qqvga: "160x120", qcif: "176x144", hqvga: "240x176", qvga: "320x240", cif: "400x296",
+  hvga: "480x320", vga: "640x480", svga: "800x600", xga: "1024x768", hd: "1280x720",
+  sxga: "1280x1024", uxga: "1600x1200", qxga: "2048x1536" };
+
+// What to expect from the controls as they stand, from sizes seen so far.
+function updateExpect(s) {
+  const q = Number($("quality").value), res = $("res").value;
+  const bytes = (s.size_table || {})[`${RES_WH[res]}/${q}`];
+  const el = $("expect");
+  if (!bytes) { el.textContent = "no frame of this size seen yet; try it to learn its size"; return; }
+  const t = bytes / (s.link_kBps || 80);      // ms per frame at link capacity
+  const fps = Math.min(Number($("fpsset").value), 1000 / t);
+  el.textContent = `selected: ~${(bytes / 1000).toFixed(0)} kB/frame, ~${(t / 1000).toFixed(2)} s on the link ` +
+    `→ about ${fps.toFixed(1)} fps (link ~${(s.link_kBps || 80).toFixed(0)} kB/s)`;
 }
 
 function setSlider(id, v) {
@@ -58,7 +108,8 @@ function setSlider(id, v) {
 
 async function applyControls(body) {
   busy = true;
-  for (const id of ["apply", "preset_quality", "preset_smooth"]) $(id).disabled = true;
+  for (const id of ["apply", "preset_quality", "preset_smooth", "preset_lowlat", "preset_balanced", "preset_max"])
+    $(id).disabled = true;
   const out = $("ctrl_result");
   out.className = "result muted";
   out.textContent = "sending… (waiting for the camera's acknowledgement)";
@@ -108,6 +159,9 @@ function preset(res, quality, fps) {
 }
 $("preset_quality").addEventListener("click", () => preset("vga", 6, 5));
 $("preset_smooth").addEventListener("click", () => preset("qvga", 12, 15));
+$("preset_lowlat").addEventListener("click", () => preset("hvga", 10, 10));
+$("preset_balanced").addEventListener("click", () => preset("vga", 8, 8));
+$("preset_max").addEventListener("click", () => preset("qxga", 8, 30));
 
 $("snapshot").addEventListener("click", () => {
   const a = document.createElement("a");

@@ -176,6 +176,7 @@ static void stream_task(void *arg)
 			if (age_us > age_max_us) {
 				age_max_us = age_us;
 			}
+			link_note_age((uint32_t)(age_us / 1000));
 #endif
 		}
 
@@ -191,10 +192,11 @@ static void stream_task(void *arg)
 			const double secs = (double)(now - last_stats_us) / 1e6;
 
 			ESP_LOGI(TAG,
-				 "%.1f fps, %.1f kB/s, %ux%u q=%u, age avg %lld ms max %lld ms, heap %lu",
+				 "%.1f fps, %.1f kB/s, %ux%u q=%u, age avg %lld ms max %lld ms, stale-drop %lu, heap %lu",
 				 frames_since_stats / secs, bytes_since_stats / secs / 1000.0,
 				 dcam_width(), dcam_height(), dcam_quality(),
 				 age_n ? (age_sum_us / age_n / 1000) : 0LL, age_max_us / 1000,
+				 (unsigned long)dcam_stale_dropped(),
 				 (unsigned long)esp_get_free_heap_size());
 #if CONFIG_DECTCAM_PROFILE
 			{

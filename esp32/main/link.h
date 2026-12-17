@@ -26,6 +26,9 @@ esp_err_t link_init(void);
  */
 int link_send_frame(uint16_t frame_id, const uint8_t *jpeg, size_t len);
 
+/* Record the sensor-to-queued age of the last frame; sent in the next FRAME_META. */
+void link_note_age(uint32_t ms);
+
 /* Announce the current stream parameters (type FRAME_META). */
 esp_err_t link_send_meta(uint16_t width, uint16_t height, uint8_t quality, uint8_t fps);
 

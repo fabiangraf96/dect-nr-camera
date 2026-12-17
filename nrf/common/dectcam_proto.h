@@ -330,6 +330,28 @@ static inline void dectcam_meta_unpack(const uint8_t in[DECTCAM_META_LEN],
 	m->max_payload = dectcam_get_u16(&in[6]);
 }
 
+/*
+ * Optional FRAME_META extension (bytes 8..15). Old viewers read only the
+ * first DECTCAM_META_LEN bytes and ignore the rest.
+ *   8  u32 tx_ms    ESP32 esp_timer ms when this packet was queued for the UART
+ *  12  u16 age_ms   sensor-to-queued age of the last frame (capture delay)
+ *  14  u16 flags    bit0: stale frames are dropped before capture
+ */
+#define DECTCAM_META_EXT_LEN 16u
+
+static inline void dectcam_meta_ext_pack(uint8_t out[DECTCAM_META_EXT_LEN],
+					 const struct dectcam_meta *m, uint32_t tx_ms,
+					 uint16_t age_ms, uint16_t flags)
+{
+	dectcam_meta_pack(out, m);
+	out[8] = (uint8_t)tx_ms;
+	out[9] = (uint8_t)(tx_ms >> 8);
+	out[10] = (uint8_t)(tx_ms >> 16);
+	out[11] = (uint8_t)(tx_ms >> 24);
+	dectcam_put_u16(&out[12], age_ms);
+	dectcam_put_u16(&out[14], flags);
+}
+
 /* ------------------------------------------------------------------ */
 /* STATS payload helpers                                              */
 /* ------------------------------------------------------------------ */
