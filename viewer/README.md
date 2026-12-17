@@ -158,11 +158,42 @@ loss, with no handshake.
 A stdlib-only HTTP server that shows and controls the stream in a web browser
 (no tkinter/OpenCV window needed; the JPEG bytes are passed through untouched).
 
+One-time setup (from the repository root):
+
 ```sh
-./run_web.sh --port /dev/serial/by-id/usb-SEGGER_J-Link_001051093599-if00
-# then open http://127.0.0.1:8080/
-./run_web.sh --replay capture.bin      # no hardware; controls are inert
+# Windows (PowerShell)
+python -m venv .venv
+.\.venv\Scripts\activate
+pip install -r viewer\requirements.txt
+
+# Linux
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r viewer/requirements.txt
 ```
+
+Run it:
+
+```sh
+# Windows
+cd <repo>
+.\.venv\Scripts\activate
+python viewer\web.py --port COM58 --http-port 8089
+
+# Linux
+cd <repo>
+source .venv/bin/activate
+python viewer/web.py --port /dev/serial/by-id/usb-SEGGER_J-Link_<serial>-if00 --http-port 8089
+```
+
+Then open http://localhost:8089. Run only one viewer per serial port and HTTP
+port: a second instance cannot open the port and the browser shows "reconnecting".
+
+Finding the COM port on Windows: open Device Manager > Ports (COM & LPT). The
+receiver DK shows several "JLink CDC UART Port (COMn)" entries; the first one
+(VCOM0) carries the video stream. The number can change after re-plugging.
+`python -m serial.tools.list_ports -v` lists them; VCOM0 has `LOCATION=...:x.0`.
+`python viewer/web.py --replay capture.bin` runs without hardware (controls are inert).
 
 Options: `--port` (default: auto-detect), `--baud 1000000`, `--http-port 8080`,
 `--host 127.0.0.1`, `--replay FILE` (looped; `--replay-rate` in kB/s).
@@ -184,4 +215,4 @@ at the big sizes. The camera's JPEG frame buffers are 384 kB, enough for any siz
 
 Presets: *quality first* (the default) = VGA, q6, 5 fps; *smooth* = QVGA, q12, 15 fps.
 A control request takes about 1.3 s (the ACK arrives in the video stream).
-Hardware-free test: `./.venv/bin/python web_selftest.py`.
+Hardware-free test: `python viewer/web_selftest.py`.

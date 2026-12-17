@@ -96,6 +96,7 @@ cd ../viewer
 python3 -m venv .venv
 ./.venv/bin/pip install -r requirements.txt
 ./run_viewer.sh
+# browser UI instead: see viewer/README.md (python viewer/web.py --port <port> --http-port 8089)
 ```
 
 Full instructions, including how to tell the two DKs apart and what to check
