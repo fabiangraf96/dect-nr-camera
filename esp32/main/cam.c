@@ -21,6 +21,7 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "freertos/semphr.h"
 #include "sdkconfig.h"
 
 static const char *TAG = "cam";
@@ -125,6 +126,16 @@ static void note_size(framesize_t fs)
  */
 static camera_config_t s_cfg;
 
+/*
+ * Serialises the driver's lifetime against its users. A frame buffer belongs
+ * to the driver, so the stream task holds this from dcam_grab() until
+ * dcam_release(); resolution changes (which deinit the driver) and the other
+ * sensor setters take it too and therefore wait for the frame in flight.
+ * Without it a `cam res` typed on the console while streaming freed the
+ * driver under the stream task, which then asserted inside the driver.
+ */
+static SemaphoreHandle_t s_cam_lock;
+
 /* Start the driver from s_cfg and re-apply everything held on the sensor. */
 static esp_err_t bring_up(void)
 {
@@ -153,6 +164,9 @@ static esp_err_t bring_up(void)
 
 esp_err_t dcam_init(void)
 {
+	if (s_cam_lock == NULL) {
+		s_cam_lock = xSemaphoreCreateMutex();
+	}
 	const framesize_t fs = initial_framesize();
 
 	s_cfg = (camera_config_t){
@@ -247,9 +261,12 @@ esp_err_t dcam_init(void)
 
 esp_err_t dcam_grab(struct dcam_frame *out)
 {
+	xSemaphoreTake(s_cam_lock, portMAX_DELAY);
+
 	camera_fb_t *fb = esp_camera_fb_get();
 
 	if (fb == NULL) {
+		xSemaphoreGive(s_cam_lock);
 		return ESP_FAIL;
 	}
 	if (fb->format != PIXFORMAT_JPEG) {
@@ -257,6 +274,7 @@ esp_err_t dcam_grab(struct dcam_frame *out)
 		 * a non-JPEG buffer to something that will treat it as JPEG. */
 		ESP_LOGE(TAG, "unexpected pixel format %d", fb->format);
 		esp_camera_fb_return(fb);
+		xSemaphoreGive(s_cam_lock);
 		return ESP_ERR_INVALID_STATE;
 	}
 
@@ -283,6 +301,7 @@ void dcam_release(struct dcam_frame *f)
 		f->handle = NULL;
 		f->buf = NULL;
 		f->len = 0;
+		xSemaphoreGive(s_cam_lock);
 	}
 }
 
@@ -293,7 +312,9 @@ esp_err_t dcam_set_framesize_str(const char *name)
 			continue;
 		}
 
+		xSemaphoreTake(s_cam_lock, portMAX_DELAY);
 		if (s_cfg.frame_size == s_sizes[i].fs) {
+			xSemaphoreGive(s_cam_lock);
 			return ESP_OK;
 		}
 
@@ -318,6 +339,7 @@ esp_err_t dcam_set_framesize_str(const char *name)
 			if (bring_up() != ESP_OK) {
 				ESP_LOGE(TAG, "the camera did not come back up");
 			}
+			xSemaphoreGive(s_cam_lock);
 			return err;
 		}
 
@@ -328,13 +350,14 @@ esp_err_t dcam_set_framesize_str(const char *name)
 		 * exposed.
 		 */
 		vTaskDelay(pdMS_TO_TICKS(150));
+		xSemaphoreGive(s_cam_lock);
 		ESP_LOGI(TAG, "framesize -> %s (%ux%u)", s_sizes[i].name, s_width, s_height);
 		return ESP_OK;
 	}
 	return ESP_ERR_NOT_FOUND;
 }
 
-esp_err_t dcam_set_quality(int q)
+static esp_err_t dcam_set_quality_locked(int q)
 {
 	sensor_t *s = esp_camera_sensor_get();
 
@@ -364,7 +387,7 @@ void dcam_set_target_fps(int fps)
 	ESP_LOGI(TAG, "target fps -> %d", fps);
 }
 
-esp_err_t dcam_set_vflip(bool on)
+static esp_err_t dcam_set_vflip_locked(bool on)
 {
 	sensor_t *s = esp_camera_sensor_get();
 
@@ -380,7 +403,7 @@ esp_err_t dcam_set_vflip(bool on)
 	return ESP_OK;
 }
 
-esp_err_t dcam_set_hmirror(bool on)
+static esp_err_t dcam_set_hmirror_locked(bool on)
 {
 	sensor_t *s = esp_camera_sensor_get();
 
@@ -392,6 +415,33 @@ esp_err_t dcam_set_hmirror(bool on)
 	}
 	s_hmirror = on ? 1 : 0;
 	return ESP_OK;
+}
+
+esp_err_t dcam_set_quality(int q)
+{
+	xSemaphoreTake(s_cam_lock, portMAX_DELAY);
+	esp_err_t err = dcam_set_quality_locked(q);
+
+	xSemaphoreGive(s_cam_lock);
+	return err;
+}
+
+esp_err_t dcam_set_vflip(bool on)
+{
+	xSemaphoreTake(s_cam_lock, portMAX_DELAY);
+	esp_err_t err = dcam_set_vflip_locked(on);
+
+	xSemaphoreGive(s_cam_lock);
+	return err;
+}
+
+esp_err_t dcam_set_hmirror(bool on)
+{
+	xSemaphoreTake(s_cam_lock, portMAX_DELAY);
+	esp_err_t err = dcam_set_hmirror_locked(on);
+
+	xSemaphoreGive(s_cam_lock);
+	return err;
 }
 
 uint16_t dcam_width(void)

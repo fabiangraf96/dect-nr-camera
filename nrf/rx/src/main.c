@@ -123,17 +123,30 @@ static void send_stats_packet(void)
 	radio_get_stats(&rs);
 	uart_out_get_stats(&us);
 
+	const uint32_t peak = uart_out_take_peak();
+	const uint32_t max_ms = uart_out_take_tx_max_us() / 1000u;
+
 	struct dectcam_stats s = {
 		.rssi_2 = rs.last_rssi_2,
 		.snr = rs.last_snr,
 		.pdc_ok = rs.pdc_ok,
 		.pdc_crc_err = rs.pdc_crc_err,
 		.frags_out = us.queued,
-		.ring_peak = (uint16_t)MIN(uart_out_take_peak(), UINT16_MAX),
+		/* MIN() evaluates its arguments twice, and take_*() clear on read:
+		 * use the locals. */
+		.ring_peak = (uint16_t)MIN(peak, UINT16_MAX),
 		.rx_crc_bad = (uint16_t)MIN(s_rx_crc_bad, UINT16_MAX),
+		.q_drops = us.dropped,
+		.uart_bytes = us.uart_bytes,
+		.tx_slow = (uint16_t)MIN(us.tx_slow, UINT16_MAX),
+		.tx_max_ms = (uint16_t)MIN(max_ms, UINT16_MAX),
+		.rx_restarts = (uint16_t)MIN(rs.rx_restarts, UINT16_MAX),
+		.pcc_crc_err = (uint16_t)MIN(rs.pcc_crc_err, UINT16_MAX),
+		.malformed = (uint16_t)MIN(s_malformed, UINT16_MAX),
+		.uart_err = (uint16_t)MIN(us.err, UINT16_MAX),
 	};
-	uint8_t body[DECTCAM_STATS_LEN];
-	uint8_t pkt[DECTCAM_STATS_LEN + DECTCAM_OVERHEAD];
+	uint8_t body[DECTCAM_STATS_EXT_LEN];
+	uint8_t pkt[DECTCAM_STATS_EXT_LEN + DECTCAM_OVERHEAD];
 
 	dectcam_stats_pack(body, &s);
 
@@ -216,13 +229,13 @@ int main(void)
 
 			LOG_INF("rx %.1f pkt/s, %.1f kB/s | rssi %d.%d dBm snr %d.%02d dB | "
 				"pdc ok %u crc %u | pcc ok %u crc %u | "
-				"uart q %u drop %u | malformed %u | pad saved %u kB | "
+				"uart q %u drop %u slow %u | malformed %u | pad saved %u kB | "
 				"rx restarts %u",
 				(rs.pdc_ok - last_pdc_ok) / secs,
 				(rs.rx_bytes - last_bytes) / secs / 1000.0, rs.last_rssi_2 / 2,
 				(rs.last_rssi_2 & 1) * 5, rs.last_snr / 4,
 				(rs.last_snr % 4) * 25, rs.pdc_ok, rs.pdc_crc_err, rs.pcc_ok,
-				rs.pcc_crc_err, us.queued, us.dropped, s_malformed,
+				rs.pcc_crc_err, us.queued, us.dropped, us.tx_slow, s_malformed,
 				s_padding_saved / 1024, rs.rx_restarts);
 
 			last_pdc_ok = rs.pdc_ok;

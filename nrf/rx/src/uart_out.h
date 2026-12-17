@@ -37,7 +37,14 @@ struct uart_out_stats {
 	uint32_t dropped;
 	uint64_t bytes;
 	uint32_t peak;	/* high water mark of the ring, in bytes */
+	uint32_t uart_bytes; /* bytes the UART finished sending */
+	uint32_t tx_slow;    /* chunks that took > 2x wire time (host held CTS) */
+	uint32_t tx_max_us;  /* slowest chunk since the last take_tx_max_us() */
+	uint32_t err;        /* UART aborts / RX errors / failed starts */
 };
+
+/* Read and clear the slowest-chunk time. One caller only (STATS packet). */
+uint32_t uart_out_take_tx_max_us(void);
 
 void uart_out_get_stats(struct uart_out_stats *out);
 

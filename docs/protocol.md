@@ -270,3 +270,13 @@ keeping the format byte-identical lets the nRF firmware forward payloads
 without touching them, and lets a logic analyser or a serial dump be decoded
 with the same tool at any point in the chain. 13 bytes on a 700-byte packet is
 1.9 % overhead, which is a fair price.
+
+## STATS extension (type 3, receiver diagnostics)
+
+The STATS payload is 20 bytes (base) or 40 bytes (extended). Bytes 20..39, little endian:
+q_drops u32 (packets dropped whole, RX ring full), uart_bytes u32 (bytes the UART finished sending),
+tx_slow u16 (UART chunks > 2x wire time, i.e. host held CTS), tx_max_ms u16 (slowest chunk since last STATS),
+rx_restarts u16, pcc_crc_err u16, malformed u16, uart_err u16.
+Old receivers send 20 bytes (viewer zero-fills, has_ext=False); old viewers ignore the tail.
+The webserver /api/status exposes them as rx_q_drops, rx_uart_bytes, rx_tx_slow, rx_tx_max_ms, rx_restarts,
+rx_pcc_crc_err, rx_malformed, rx_uart_err (null if unavailable).

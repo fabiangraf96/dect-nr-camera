@@ -254,3 +254,19 @@ clock, which cost half the frame rate for nothing.
 an on-board nPM1300 and is set through the Board Configurator app in nRF Connect
 for Desktop; `nrfutil` cannot read or write it. Measured off the wire instead:
 the rail is 3.0 V.
+
+## RX->PC reliability (nRF9131 EK, VCOM0, 1 Mbaud, RTS/CTS), VGA q6
+
+RX UART now sends zero-copy from the ring (async chained from TX_DONE, 2 kB chunks), ring 32000 B (Zephyr max
+without RING_BUFFER_LARGE), counters in STATS. Runs: NOFLASH=1 SECS=15, scripts/e2e_runs.sh.
+
+| setup | kB/s | frames lost | RX ring drops | notes |
+|---|---|---|---|---|
+| default 80000, 16 kB ring (3 runs) | 98.4/92.4/92.4 | 0/0/0 % | 0 | ring peak 14.3 kB of 16 |
+| rate 94000, fps 8, 32 kB ring (5 runs) | 93.2-93.4 | 0 % x5 | 0,0,0,0,24 pkts | ring peak ~30 kB |
+
+Radio: 0 CRC errors, 0 RX restarts in every run. Worst UART chunk ~1.03 s = host reader stall
+(the capture is reopened per run; usbip/WSL), not CTS stalls (tx_slow ~0).
+Loss is therefore RX ring overflow during host read stalls, not radio. 94000 B/s is at the edge
+(line is ~100 kB/s); keep the default 80000 (stable, headroom to absorb ~1 s host stalls).
+cam res during streaming: now serialised by a mutex in esp32/main/cam.c (held grab..release).

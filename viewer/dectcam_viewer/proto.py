@@ -49,6 +49,8 @@ TYPE_RADIO_CFG = 5
 
 META_LEN = 8
 STATS_LEN = 20
+# Base layout plus the receiver diagnostics (docs/protocol.md, type 3).
+STATS_EXT_LEN = 40
 CTRL_LEN = 6
 RADIO_CFG_LEN = 8
 
@@ -184,15 +186,40 @@ class Stats:
     #: happened before the receiver rather than on the way to the PC.
     rx_crc_bad: int = 0
 
+    # Receiver diagnostics (payload bytes 20..39). Zero when the receiver
+    # firmware predates them (payload is only STATS_LEN bytes) -- see has_ext.
+    q_drops: int = 0       #: packets dropped whole, receiver ring full
+    uart_bytes: int = 0    #: bytes the receiver UART finished sending
+    tx_slow: int = 0       #: UART chunks that took > 2x wire time (CTS held)
+    tx_max_ms: int = 0     #: slowest UART chunk since the previous STATS
+    rx_restarts: int = 0   #: radio RX restarts (coverage gaps)
+    pcc_crc_err: int = 0   #: control channel CRC errors
+    malformed: int = 0     #: packets rejected before forwarding
+    uart_err: int = 0      #: UART aborts / RX errors
+    has_ext: bool = False
+
     @classmethod
     def unpack(cls, b: bytes) -> "Stats":
         r, s, ok, err, out, peak, badcrc = struct.unpack("<hhIIIHH", b[:STATS_LEN])
-        return cls(r, s, ok, err, out, peak, badcrc)
+        st = cls(r, s, ok, err, out, peak, badcrc)
+        if len(b) >= STATS_EXT_LEN:
+            (st.q_drops, st.uart_bytes, st.tx_slow, st.tx_max_ms, st.rx_restarts,
+             st.pcc_crc_err, st.malformed, st.uart_err) = struct.unpack(
+                "<IIHHHHHH", b[STATS_LEN:STATS_EXT_LEN])
+            st.has_ext = True
+        return st
 
     def pack(self) -> bytes:
-        return struct.pack(
+        base = struct.pack(
             "<hhIIIHH", self.rssi_2, self.snr, self.pdc_ok,
             self.pdc_crc_err, self.frags_out, self.ring_peak, self.rx_crc_bad,
+        )
+        if not self.has_ext:
+            return base
+        return base + struct.pack(
+            "<IIHHHHHH", self.q_drops, self.uart_bytes, self.tx_slow,
+            self.tx_max_ms, self.rx_restarts, self.pcc_crc_err, self.malformed,
+            self.uart_err,
         )
 
     def ring_delay_s(self, byte_rate: float) -> Optional[float]:

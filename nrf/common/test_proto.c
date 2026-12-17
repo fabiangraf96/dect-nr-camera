@@ -148,10 +148,18 @@ static void test_meta_stats(void)
 
 	/* -37 half-dBm = -18.5 dBm, which is what the DK link actually shows. */
 	struct dectcam_stats s = { -37, 40, 1234, 5, 999 }, s2;
-	uint8_t c[DECTCAM_STATS_LEN];
+	uint8_t c[DECTCAM_STATS_EXT_LEN];
 
+	s.q_drops = 7;
+	s.uart_bytes = 0x12345678u;
+	s.tx_slow = 3;
+	s.tx_max_ms = 21;
+	s.rx_restarts = 2;
+	s.pcc_crc_err = 4;
+	s.malformed = 5;
+	s.uart_err = 6;
 	dectcam_stats_pack(c, &s);
-	dectcam_stats_unpack(c, &s2);
+	dectcam_stats_unpack(c, sizeof(c), &s2);
 	CHECK(memcmp(&s, &s2, sizeof(s)) == 0, "stats roundtrip");
 	CHECK(s2.rssi_2 == -37, "negative rssi survived: %d", s2.rssi_2);
 	CHECK(s2.snr == 40, "snr survived: %d", s2.snr);
@@ -159,12 +167,19 @@ static void test_meta_stats(void)
 
 	struct dectcam_stats ns = { DECTCAM_RSSI2_NOT_MEASURED, DECTCAM_SNR_NOT_MEASURED,
 				    0, 0, 0 }, ns2;
-	uint8_t d[DECTCAM_STATS_LEN];
+	uint8_t d[DECTCAM_STATS_EXT_LEN];
 
 	dectcam_stats_pack(d, &ns);
-	dectcam_stats_unpack(d, &ns2);
+	dectcam_stats_unpack(d, sizeof(d), &ns2);
 	CHECK(ns2.rssi_2 == DECTCAM_RSSI2_NOT_MEASURED, "rssi sentinel survived");
 	CHECK(ns2.snr == DECTCAM_SNR_NOT_MEASURED, "snr sentinel survived");
+
+	/* A 20 byte (pre-extension) payload must still decode, extras zero. */
+	struct dectcam_stats old;
+
+	dectcam_stats_unpack(c, DECTCAM_STATS_LEN, &old);
+	CHECK(old.pdc_ok == 1234 && old.q_drops == 0 && old.uart_bytes == 0,
+	      "base-length stats decode with zeroed extension");
 }
 
 /* Every entry of the token-pasted macro table, for cross-checking. */

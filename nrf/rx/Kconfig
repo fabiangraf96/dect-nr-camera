@@ -12,9 +12,17 @@ config DECTCAM_RX_UART_BAUD
 	  81 kB/s losslessly through the DK's interface MCU, provided
 	  hardware flow control is enabled.
 
+config DECTCAM_RX_CHUNK_SIZE
+	int "Largest single UART DMA transfer (bytes)"
+	default 2048
+	help
+	  The UART transmits straight out of the ring buffer and chains the
+	  next chunk from the TX-done interrupt. A transfer is shorter than
+	  this only at the ring wrap or when less is queued.
+
 config DECTCAM_RX_RING_SIZE
 	int "Output ring buffer size (bytes)"
-	default 16384
+	default 32000
 	help
 	  Absorbs bursts from the radio while the 1 Mbaud VCOM drains.
 

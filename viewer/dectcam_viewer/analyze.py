@@ -32,11 +32,14 @@ def main(argv=None) -> int:
     frames = []
 
     ring_peaks = []
+    all_stats = []
 
     for pkt in dec.feed(data):
         if pkt.type == proto.TYPE_STATS:
             try:
-                ring_peaks.append(proto.Stats.unpack(pkt.payload).ring_peak)
+                st = proto.Stats.unpack(pkt.payload)
+                ring_peaks.append(st.ring_peak)
+                all_stats.append(st)
             except Exception:
                 pass
         for f in rea.push(pkt):
@@ -72,6 +75,27 @@ def main(argv=None) -> int:
         print("--- buffered delay at the receiver ---")
         print(f"ring typical : {typical} B  ({typical/rate*1000:.0f} ms)")
         print(f"ring worst   : {worst} B  ({worst/rate*1000:.0f} ms)")
+
+    if len(all_stats) >= 2 and all_stats[-1].has_ext:
+        # Counters are cumulative since the receiver booted, so report the
+        # change across the capture. Where a loss happened:
+        #   radio      -> pdc_crc_err / pcc_crc_err / rx_restarts / malformed
+        #   RX ring    -> q_drops (whole packets), ring_peak
+        #   RX UART    -> tx_slow, tx_max_ms (host held CTS), uart_err
+        #   host reader-> none of the above but frames still missing
+        # Skip the first packet: it comes out of the ring backlog that built up
+        # before the reader opened the port, so its counters predate the capture.
+        a, b = all_stats[1] if len(all_stats) > 2 else all_stats[0], all_stats[-1]
+        print()
+        print("--- receiver counters (delta over capture, from STATS) ---")
+        print(f"radio pdc ok     : {b.pdc_ok - a.pdc_ok}   crc err {b.pdc_crc_err - a.pdc_crc_err}"
+              f"   pcc crc err {b.pcc_crc_err - a.pcc_crc_err}")
+        print(f"rx restarts      : {b.rx_restarts - a.rx_restarts}   malformed {b.malformed - a.malformed}"
+              f"   rx_crc_bad {b.rx_crc_bad - a.rx_crc_bad}")
+        print(f"forwarded to uart: {b.frags_out - a.frags_out} pkts   ring drops {b.q_drops - a.q_drops}")
+        print(f"uart bytes sent  : {b.uart_bytes - a.uart_bytes}   slow chunks {b.tx_slow - a.tx_slow}"
+              f"   worst chunk {max(s.tx_max_ms for s in all_stats)} ms   uart err {b.uart_err - a.uart_err}")
+        print(f"ring peak        : {max(s.ring_peak for s in all_stats)} B")
 
     if rea.meta:
         m = rea.meta

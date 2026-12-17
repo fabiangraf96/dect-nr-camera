@@ -31,6 +31,7 @@
 
 #include <stdint.h>
 #include <stddef.h>
+#include <string.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -72,7 +73,8 @@ extern "C" {
 
 /* Payload sizes of the fixed-layout types. */
 #define DECTCAM_META_LEN      8u
-#define DECTCAM_STATS_LEN     20u
+#define DECTCAM_STATS_LEN     20u /* base layout, always present        */
+#define DECTCAM_STATS_EXT_LEN 40u /* base + receiver diagnostics        */
 #define DECTCAM_CTRL_LEN      6u
 #define DECTCAM_RADIO_CFG_LEN 8u
 
@@ -379,9 +381,27 @@ struct dectcam_stats {
 	 * the console is starved exactly while video is flowing.
 	 */
 	uint16_t rx_crc_bad;
+
+	/*
+	 * Receiver diagnostics, bytes 20..39 of the payload. Older receivers
+	 * send only the 20 byte base layout; the unpacker leaves these zero in
+	 * that case, and older viewers ignore the extra bytes.
+	 *
+	 * Together they say where a packet went missing: the radio (pdc_ok vs
+	 * what the transmitter sent), the receiver's own ring (q_drops) or the
+	 * UART towards the host (tx_slow, tx_max_ms, uart_bytes).
+	 */
+	uint32_t q_drops;     /* packets dropped whole because the ring was full */
+	uint32_t uart_bytes;  /* bytes the UART has finished sending to the host */
+	uint16_t tx_slow;     /* UART chunks that took > 2x their wire time      */
+	uint16_t tx_max_ms;   /* slowest UART chunk since the last STATS, in ms  */
+	uint16_t rx_restarts; /* radio RX restarts (coverage gaps)               */
+	uint16_t pcc_crc_err; /* control channel CRC errors                      */
+	uint16_t malformed;   /* packets rejected before forwarding              */
+	uint16_t uart_err;    /* UART TX aborts + RX errors                      */
 };
 
-static inline void dectcam_stats_pack(uint8_t out[DECTCAM_STATS_LEN],
+static inline void dectcam_stats_pack(uint8_t out[DECTCAM_STATS_EXT_LEN],
 				      const struct dectcam_stats *s)
 {
 	dectcam_put_u16(&out[0], (uint16_t)s->rssi_2);
@@ -391,11 +411,21 @@ static inline void dectcam_stats_pack(uint8_t out[DECTCAM_STATS_LEN],
 	dectcam_put_u32(&out[12], s->frags_out);
 	dectcam_put_u16(&out[16], s->ring_peak);
 	dectcam_put_u16(&out[18], s->rx_crc_bad);
+	dectcam_put_u32(&out[20], s->q_drops);
+	dectcam_put_u32(&out[24], s->uart_bytes);
+	dectcam_put_u16(&out[28], s->tx_slow);
+	dectcam_put_u16(&out[30], s->tx_max_ms);
+	dectcam_put_u16(&out[32], s->rx_restarts);
+	dectcam_put_u16(&out[34], s->pcc_crc_err);
+	dectcam_put_u16(&out[36], s->malformed);
+	dectcam_put_u16(&out[38], s->uart_err);
 }
 
-static inline void dectcam_stats_unpack(const uint8_t in[DECTCAM_STATS_LEN],
+/* `len` is the payload length: 20 (base) or >= 40 (extended). */
+static inline void dectcam_stats_unpack(const uint8_t *in, size_t len,
 					struct dectcam_stats *s)
 {
+	memset(s, 0, sizeof(*s));
 	s->rssi_2 = (int16_t)dectcam_get_u16(&in[0]);
 	s->snr = (int16_t)dectcam_get_u16(&in[2]);
 	s->pdc_ok = dectcam_get_u32(&in[4]);
@@ -403,6 +433,16 @@ static inline void dectcam_stats_unpack(const uint8_t in[DECTCAM_STATS_LEN],
 	s->frags_out = dectcam_get_u32(&in[12]);
 	s->ring_peak = dectcam_get_u16(&in[16]);
 	s->rx_crc_bad = dectcam_get_u16(&in[18]);
+	if (len >= DECTCAM_STATS_EXT_LEN) {
+		s->q_drops = dectcam_get_u32(&in[20]);
+		s->uart_bytes = dectcam_get_u32(&in[24]);
+		s->tx_slow = dectcam_get_u16(&in[28]);
+		s->tx_max_ms = dectcam_get_u16(&in[30]);
+		s->rx_restarts = dectcam_get_u16(&in[32]);
+		s->pcc_crc_err = dectcam_get_u16(&in[34]);
+		s->malformed = dectcam_get_u16(&in[36]);
+		s->uart_err = dectcam_get_u16(&in[38]);
+	}
 }
 
 /* ------------------------------------------------------------------ */
