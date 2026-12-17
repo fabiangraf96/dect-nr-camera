@@ -109,7 +109,7 @@ def main() -> int:
     # the wrong size.
     check(proto.RESOLUTIONS[3][0] == "qvga", "resolution index 3 is qvga")
     check(proto.RESOLUTIONS[5][0] == "hvga", "resolution index 5 is hvga")
-    check(len(proto.RESOLUTIONS) == 8, "eight resolutions")
+    check(len(proto.RESOLUTIONS) == 13, "thirteen resolutions")
     print(f"  resolution table: {len(proto.RESOLUTIONS)} entries, index 3 = qvga")
 
     rc = proto.RadioCfg(carrier=1665, mcs=4, tx_power=13, subslots=8, frag_payload=687)

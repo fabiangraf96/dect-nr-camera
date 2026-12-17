@@ -37,6 +37,7 @@ LOG_MODULE_DECLARE(dectcam_tx, CONFIG_DECTCAM_LOG_LEVEL);
  */
 static const char *const res_names[] = {
 	"qqvga", "qcif", "hqvga", "qvga", "cif", "hvga", "vga", "svga",
+	"xga", "hd", "sxga", "uxga", "qxga",
 };
 
 const char *camctl_res_name(uint8_t index)
@@ -117,6 +118,7 @@ static int cmd_cam(const struct shell *sh, size_t argc, char **argv)
 		shell_print(sh, "usage: cam <res|quality|fps|vflip|hmirror|pause|resume|info> "
 				"[value]");
 		shell_print(sh, "  res      qqvga qcif hqvga qvga cif hvga vga svga");
+		shell_print(sh, "           xga hd sxga uxga qxga");
 		shell_print(sh, "  quality  4..63 (LOWER is better quality, bigger frames)");
 		shell_print(sh, "  fps      1..30");
 		shell_print(sh, "");

@@ -35,11 +35,12 @@ CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE=y
 # switching to VGA at q=12 overflows it, the driver prints "FB-OVF", stops the
 # capture engine, and every following grab times out.
 #
-# 128 kB is generous enough for VGA at high quality and costs 256 kB of the
-# 8 MB PSRAM for the two buffers, which is not worth economising over.
+# The size is fixed, not derived from the resolution. 384 kB covers QXGA
+# (2048x1536) at q=6..8 (frames of ~150-250 kB) and costs 768 kB of the 8 MB
+# PSRAM for the two buffers, which is not worth economising over.
 CONFIG_CAMERA_JPEG_MODE_FRAME_SIZE_AUTO=n
 CONFIG_CAMERA_JPEG_MODE_FRAME_SIZE_CUSTOM=y
-CONFIG_CAMERA_JPEG_MODE_FRAME_SIZE=131072
+CONFIG_CAMERA_JPEG_MODE_FRAME_SIZE=393216
 
 # Brownout detection stays enabled. It should never trigger on USB power; if it
 # does, that is a real supply fault worth seeing rather than masking.

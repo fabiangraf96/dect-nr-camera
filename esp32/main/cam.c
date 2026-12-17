@@ -86,6 +86,11 @@ static const struct {
 	{ "hvga",  FRAMESIZE_HVGA,  480, 320 },
 	{ "vga",   FRAMESIZE_VGA,   640, 480 },
 	{ "svga",  FRAMESIZE_SVGA,  800, 600 },
+	{ "xga",   FRAMESIZE_XGA,   1024, 768 },
+	{ "hd",    FRAMESIZE_HD,    1280, 720 },
+	{ "sxga",  FRAMESIZE_SXGA,  1280, 1024 },
+	{ "uxga",  FRAMESIZE_UXGA,  1600, 1200 },
+	{ "qxga",  FRAMESIZE_QXGA,  2048, 1536 },
 };
 
 static framesize_t initial_framesize(void)
@@ -463,5 +468,5 @@ uint8_t dcam_target_fps(void)
 
 const char *dcam_framesize_names(void)
 {
-	return "qqvga qcif hqvga qvga cif hvga vga svga";
+	return "qqvga qcif hqvga qvga cif hvga vga svga xga hd sxga uxga qxga";
 }

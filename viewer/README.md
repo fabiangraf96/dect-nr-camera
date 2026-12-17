@@ -176,6 +176,12 @@ Options: `--port` (default: auto-detect), `--baud 1000000`, `--http-port 8080`,
 | `POST /api/control` | `{"quality":6}`, `{"res":"vga"}`, `{"fps":4}`, `{"mcs":2}`, `{"power":9}`; keys may be combined. Waits for the transmitter's ACK and returns `{"ok":..,"results":[{"acked":..,"result":..}]}` |
 
 Quality is the JPEG quantiser (4..63, **lower = sharper**; the UI offers 4..30).
+Resolutions: qqvga qcif hqvga qvga cif hvga vga svga xga hd sxga uxga qxga (up to QXGA
+2048×1536, the OV3660 maximum). The link carries roughly 80 kB/s, so large
+sizes trade frame rate for pixels: about 3.5 fps at XGA q11, 1.5 fps at UXGA q11
+and 0.9 fps at QXGA q11 (~76 kB per frame). Use a higher quality number (q10-12)
+at the big sizes. The camera's JPEG frame buffers are 384 kB, enough for any size.
+
 Presets: *quality first* (the default) = VGA, q6, 5 fps; *smooth* = QVGA, q12, 15 fps.
 A control request takes about 1.3 s (the ACK arrives in the video stream).
 Hardware-free test: `./.venv/bin/python web_selftest.py`.

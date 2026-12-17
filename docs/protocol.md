@@ -160,7 +160,8 @@ Control, and the acknowledgement of it. Six bytes:
 
 `SET_RES` carries an index rather than a name, so **the order of the resolution
 table is part of the protocol**. It is `qqvga, qcif, hqvga, qvga, cif, hvga,
-vga, svga`, and the self-tests on both sides pin it down.
+vga, svga, xga, hd, sxga, uxga, qxga` (indices 0-12; new sizes are only ever
+appended), and the self-tests on both sides pin it down.
 
 ### Why there is a sequence number
 

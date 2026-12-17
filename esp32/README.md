@@ -88,7 +88,7 @@ Two ways in, both reaching the same parser.
 
 ```
 cam info                 show current settings
-cam res qvga             qqvga qcif hqvga qvga cif hvga vga svga
+cam res qvga             qqvga qcif hqvga qvga cif hvga vga svga xga hd sxga uxga qxga
 cam quality 6            4..63, LOWER is better quality
 cam fps 15               1..30
 cam vflip 1 / hmirror 1
