@@ -117,7 +117,8 @@ statistics. `--dump` writes out the recovered images.
 |---|---|
 | `proto.py` | wire format — Python mirror of `dectcam_proto.h` |
 | `reassembly.py` | fragments → complete JPEG frames |
-| `source.py` | serial and file byte sources; the serial one also writes |
+| `source.py` | serial, SPI (Raspberry Pi) and file byte sources; serial and SPI also write |
+| `spiblock.py` | SPI block format: header, CRC-8, sequence tracking |
 | `control.py` | issues control telegrams, matches acknowledgements to them |
 | `panel.py` | live display with the control side panel |
 | `viewer.py` | live display, no panel |
@@ -220,61 +221,61 @@ Hardware-free test: `python viewer/web_selftest.py`.
 ## Raspberry Pi 3B, SPI link to the receiver
 
 Instead of the 1 Mbaud USB serial port the Pi reads the receiver nRF9131 EK
-over SPI (the design and block format are in docs/spi-transport.md). The
-packet layer is unchanged: SPI blocks carry the same byte stream, and control
-telegrams go back in the reverse direction of each transfer.
+over SPI (design and block format: `docs/spi-transport.md`). The packet layer
+is unchanged: SPI blocks carry the same byte stream, and control telegrams go
+back in the reverse direction of each transfer.
 
-Wiring (Pi 40-pin header to the **receiver** EK; 1 kohm in series on SCLK, MOSI
+Wiring (Pi 40-pin header to the **receiver** EK; 1 kΩ in series on SCLK, MOSI
 and CE0; common ground; the Pi is powered on its own, never from the EK):
 
 | Signal | Pi pin | BCM | In-line | EK pin |
 |---|---|---|---|---|
-| SCLK | 23 | GPIO11 | 1 k | P0.16 |
-| MOSI | 19 | GPIO10 | 1 k | P0.13 |
-| MISO | 21 | GPIO9 | - | P0.14 |
-| CE0 (CSN) | 24 | GPIO8 | 1 k | P0.18 |
-| RDY | 22 | GPIO25 | - | P0.15 |
-| GND | 25 | - | - | header GND |
+| SCLK | 23 | GPIO11 | 1 kΩ | `P0.16` |
+| MOSI | 19 | GPIO10 | 1 kΩ | `P0.13` |
+| MISO | 21 | GPIO9 | – | `P0.14` |
+| CE0 (CSN) | 24 | GPIO8 | 1 kΩ | `P0.18` |
+| RDY | 22 | GPIO25 | – | `P0.15` |
+| GND | 25 | – | – | header GND |
 
-Enable SPI and pin the core clock (SPI0's clock derives from core_clk, which
-scales on the Pi 3; 400 MHz gives exact 2/4/8 MHz):
+Enable SPI and pin the core clock (SPI0's clock derives from `core_clk`, which
+scales on the Pi 3; at 400 MHz the 2/4/8 MHz settings are exact):
 
-`sh
+```sh
 sudo raspi-config            # Interface Options > SPI > Yes
 sudoedit /boot/firmware/config.txt
 #   add:  core_freq=400
 #         core_freq_min=400
 sudo reboot
 ls /dev/spidev0.0 /dev/gpiochip0
-`
+```
 
-Install (the Pi extras are a separate file; gpiod is built against the
-system libgpiod, see the comments in equirements-pi.txt if the install fails):
+Install (the Pi extras are a separate file; `gpiod` is built against the
+system libgpiod, see the comments in `requirements-pi.txt` if that fails):
 
-`sh
+```sh
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r viewer/requirements.txt -r viewer/requirements-pi.txt
-`
+```
 
-Run (user must be in the spi and gpio groups, or use sudo):
+Run (the user must be in the `spi` and `gpio` groups, or use sudo):
 
-`sh
+```sh
 python viewer/web.py --spi /dev/spidev0.0 --rdy-gpio 25 --http-port 8089 --host 0.0.0.0
-`
+```
 
-then open http://<pi>:8089 from any machine on the network.
+Then open `http://<pi>:8089` from any machine on the network.
 
-Options: --spi DEV (selects SPI; use instead of --port), --rdy-gpio BCM
-(default 25; -1 = no RDY wire, blind polling), --spi-hz (default 4000000;
-try 8000000 after a clean run), --gpiochip /dev/gpiochip0. GET /api/status
-has an spi object with the block counters: lk_ok, lk_bad (header CRC-8
-failed), lk_gap (lost blocks; the parser is reset), lk_none (slave was
-not armed), slave_restarts, dy_timeouts, 	x_retries.
+Options: `--spi DEV` (selects SPI; use instead of `--port`), `--rdy-gpio BCM`
+(default 25; `-1` = no RDY wire, blind polling), `--spi-hz` (default 4000000;
+try 8000000 after a clean run), `--gpiochip /dev/gpiochip0`. `GET /api/status`
+has an `spi` object with the block counters: `blk_ok`, `blk_bad` (header CRC-8
+failed), `blk_gap` (lost blocks; the parser is reset), `blk_none` (slave was
+not armed), `slave_restarts`, `rdy_timeouts`, `tx_retries`.
 
-Hardware-free test of the block layer and SpiSource (fake SPI slave, no
-spidev/gpiod needed):
+Hardware-free test of the block layer and `SpiSource` (fake SPI slave; needs
+neither `spidev` nor `gpiod`):
 
-`sh
+```sh
 python viewer/spi_selftest.py
-`
+```
