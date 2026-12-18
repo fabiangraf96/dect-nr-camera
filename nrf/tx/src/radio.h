@@ -22,6 +22,13 @@ int radio_init(void);
 int radio_tx(const uint8_t *data, size_t len);
 
 /*
+ * Transmit a control-plane packet (ACK, RADIO_CFG) at the fixed control PHY
+ * parameters: MCS 0, DECTCAM_CTRL_SUBSLOTS, maximum power. Independent of the
+ * data link's MCS / power.
+ */
+int radio_tx_ctrl(const uint8_t *data, size_t len);
+
+/*
  * Listen for `ms` milliseconds and hand any received packet to the callback
  * registered with radio_set_ctrl_cb(). Blocking.
  *

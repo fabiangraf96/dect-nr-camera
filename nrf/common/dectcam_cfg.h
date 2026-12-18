@@ -56,6 +56,25 @@ BUILD_ASSERT(DECTCAM_FRAG_PAYLOAD <= (int)DECTCAM_MAX_PAYLOAD,
 	     "Fragment payload exceeds DECTCAM_MAX_PAYLOAD; raise the limit in "
 	     "dectcam_proto.h.");
 
+/*
+ * Control channel PHY parameters. Fixed, and independent of the data link:
+ * RX->TX control bursts, TX->RX acknowledgements and RADIO_CFG announcements
+ * always go out at the most robust MCS and the maximum transmit power, so the
+ * operator can always reach the far end no matter how the data link is tuned.
+ */
+#define DECTCAM_CTRL_MCS      0
+#define DECTCAM_CTRL_SUBSLOTS 4
+#define DECTCAM_CTRL_POWER    13
+#define DECTCAM_CTRL_PKT_LEN_FIELD (DECTCAM_CTRL_SUBSLOTS - 1)
+#define DECTCAM_CTRL_TBS_BYTES \
+	DECTCAM_TBS_BYTES_OF(DECTCAM_CTRL_MCS, DECTCAM_CTRL_SUBSLOTS)
+
+BUILD_ASSERT(DECTCAM_CTRL_TBS_BYTES >=
+		     (int)(DECTCAM_OVERHEAD + DECTCAM_RADIO_CFG_LEN),
+	     "Control transport block too small for the largest control packet");
+BUILD_ASSERT(DECTCAM_CTRL_TBS_BYTES >= (int)(DECTCAM_OVERHEAD + DECTCAM_CTRL_LEN),
+	     "Control transport block too small for a control telegram");
+
 /* Air time of one transmission, microseconds (subslot = 208.33 us at mu=1). */
 #define DECTCAM_AIRTIME_US (CONFIG_DECTCAM_PACKET_LEN_SUBSLOTS * 625 / 3)
 

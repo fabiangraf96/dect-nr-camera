@@ -273,13 +273,6 @@ void ctrl_on_air_packet(const uint8_t *data, size_t len)
 	s_busy = false;
 	s_stats.acked++;
 
-	/* The far end now transmits at the new power; follow it so later
-	 * commands still reach it when it is far away. Idempotent, so
-	 * re-sending the same power is harmless. */
-	if (s_opcode == DECTCAM_CTRL_SET_TX_POWER && c.arg32 == DECTCAM_ACK_OK) {
-		radio_set_ctrl_power((uint8_t)s_arg);
-	}
-
 	if (c.arg32 != DECTCAM_ACK_OK) {
 		LOG_WRN("far end rejected opcode %u (status %u)", s_opcode,
 			(unsigned)c.arg32);
@@ -332,9 +325,6 @@ void ctrl_poll(void)
 		/* The far end may well have applied it and we just did not hear
 		 * the ack. Assume so: if wrong, the operator resends and the
 		 * ack settles it. */
-		if (s_opcode == DECTCAM_CTRL_SET_TX_POWER) {
-			radio_set_ctrl_power((uint8_t)s_arg);
-		}
 		return;
 	}
 

@@ -140,7 +140,7 @@ int main(void)
 			const size_t n = ctrl_pending_ack(ack, sizeof(ack));
 
 			if (n > 0) {
-				radio_tx(ack, n);
+				radio_tx_ctrl(ack, n);
 			}
 		}
 
@@ -175,7 +175,7 @@ int main(void)
 					packed, sizeof(packed));
 
 				if (n > 0) {
-					radio_tx(buf, n);
+					radio_tx_ctrl(buf, n);
 				}
 			}
 		}

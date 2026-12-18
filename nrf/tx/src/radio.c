@@ -184,26 +184,46 @@ int radio_init(void)
 		s_device_id, CONFIG_DECTCAM_CARRIER, CONFIG_DECTCAM_MCS,
 		CONFIG_DECTCAM_PACKET_LEN_SUBSLOTS, DECTCAM_TBS_BYTES, DECTCAM_FRAG_PAYLOAD,
 		DECTCAM_AIRTIME_US, CONFIG_DECTCAM_TX_POWER);
+	LOG_INF("control: MCS %d, %d subslots (%d B TBS), power idx %d (fixed)",
+		DECTCAM_CTRL_MCS, DECTCAM_CTRL_SUBSLOTS, DECTCAM_CTRL_TBS_BYTES,
+		DECTCAM_CTRL_POWER);
 
 	return 0;
 }
+
+static int tx_phy(const uint8_t *data, size_t len, uint8_t mcs, uint8_t subslots,
+		  uint8_t power, bool ctrl);
 
 int radio_tx(const uint8_t *data, size_t len)
 {
 	if (len == 0 || len > (size_t)s_cfg.tbs_bytes) {
 		return -EINVAL;
 	}
+	return tx_phy(data, len, s_cfg.mcs, s_cfg.subslots, s_cfg.tx_power, false);
+}
 
+int radio_tx_ctrl(const uint8_t *data, size_t len)
+{
+	if (len == 0 || len > (size_t)DECTCAM_CTRL_TBS_BYTES) {
+		return -EINVAL;
+	}
+	return tx_phy(data, len, DECTCAM_CTRL_MCS, DECTCAM_CTRL_SUBSLOTS,
+		      DECTCAM_CTRL_POWER, true);
+}
+
+static int tx_phy(const uint8_t *data, size_t len, uint8_t mcs, uint8_t subslots,
+		  uint8_t power, bool ctrl)
+{
 	struct dectcam_phy_hdr_type1 hdr = {
 		.header_format = 0,
 		.packet_length_type = 0, /* subslots */
-		.packet_length = (uint8_t)(s_cfg.subslots - 1),
+		.packet_length = (uint8_t)(subslots - 1),
 		.short_network_id = (CONFIG_DECTCAM_NETWORK_ID & 0xff),
 		.transmitter_id_hi = (s_device_id >> 8),
 		.transmitter_id_lo = (s_device_id & 0xff),
-		.transmit_power = s_cfg.tx_power,
+		.transmit_power = power,
 		.reserved = 0,
-		.df_mcs = s_cfg.mcs,
+		.df_mcs = mcs,
 	};
 
 	struct nrf_modem_dect_phy_tx_params tx = {
@@ -254,7 +274,9 @@ int radio_tx(const uint8_t *data, size_t len)
 	}
 
 	s_stats.tx_ok++;
-	s_stats.tx_bytes += len;
+	if (!ctrl) {
+		s_stats.tx_bytes += len;
+	}
 	return 0;
 }
 

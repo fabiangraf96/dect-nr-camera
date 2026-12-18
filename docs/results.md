@@ -333,3 +333,6 @@ RSSI about -10 dBm; no CRC errors regardless): MCS 0 / 236 B fragments carry abo
 195 packets/s = 46 kB/s of payload; HD q8 frames are ~28 kB (120 fragments), so
 **~1.6-1.8 fps, ~49 kB/s** on the Pi (`/api/status`: mcs 0, tx_power 13,
 pdc_crc_err 0, frames_lost not rising).
+### Control channel decoupled from the data link
+
+Control (RX->TX CTRL bursts, TX->RX ACK and RADIO_CFG) now always runs at MCS 0 / 4 subslots / TX power idx 13, independent of the data MCS and power (bench build MCS4/8 subslots/idx 4, range build MCS0/16 subslots/idx 13). The viewer UI exposes only camera controls (resolution, quality, fps, presets) and read-only link health; the Radio group (power, MCS, carrier) and header radio readout were removed. Verification: see commit message / session notes.

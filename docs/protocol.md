@@ -248,13 +248,17 @@ Supporting them would need more subslots per packet (and a smaller fragment
 payload). The viewer UI therefore shows MCS 0–3 greyed out; the opcode range
 0–4 is kept in the protocol.
 
-**Control-burst power follows the commanded power.** The RX sends control
-bursts at power idx 4 after boot (`CONFIG_DECTCAM_TX_POWER`; idx 13 overloads a
-TX a few metres away). When it relays `SET_TX_POWER(idx)` it sends that command
-at the current burst power, and on the TX's ACK (or, as a fallback, after the
-last burst without ACK) switches its own burst power to `idx`, so a distant TX
-that was turned up can still hear later commands. Re-sending the same power is
-idempotent.
+**The control channel has its own fixed PHY parameters.** RX->TX `CTRL` bursts,
+TX->RX `ACK` telegrams and `RADIO_CFG` announcements are always sent at
+**MCS 0, 4 subslots (50 B TBS), TX power idx 13 (19 dBm)**
+(`DECTCAM_CTRL_*` in `nrf/common/dectcam_cfg.h`), independent of the data link's
+MCS / subslots / power and of any `SET_MCS` / `SET_TX_POWER` command. Control
+packets are tiny (13 B overhead + 6 B CTRL or 8 B RADIO_CFG), so they fit. The
+receivers need no special handling: the PHY header carries MCS and length, and
+the telegram decoder does not assume the data packet size. `SET_TX_POWER`,
+`SET_MCS` and `SET_CARRIER` remain in the protocol and API (they affect only
+the data link) but the viewer UI no longer exposes them; the UI controls only
+the picture (resolution, JPEG quality, fps) and shows link health read-only.
 
 The TX firmware asserts at build time that the configured MCS and subslot
 combination is legal (see the TBS table in `architecture.md`; many

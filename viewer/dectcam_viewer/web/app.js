@@ -5,65 +5,17 @@ const dirty = new Set();   // controls the user touched and has not applied yet
 let busy = false;
 let localResult = false;   // a command was issued from this page
 
-// Nominal output power per TX power index (DECT NR+ power table, dBm). The
-// modem caps the real output at its power class, so these are upper bounds.
-const POWER_DBM = [-40, -30, -20, -16, -12, -8, -4, 0, 4, 7, 10, 14, 16, 19];
-// Link capacity relative to MCS 4 (measured for 0/1/2/4, MCS 3 interpolated).
-// MCS 0-3: the 687 B payload only fits the MCS 4 TBS at 8 subslots; the TX rejects lower.
-const MCS_MIN_SUPPORTED = 4;
-const MCS_CAP = ["~18 %", "~35 %", "~53 %", "~70 %", "100 %"];
-const CARRIERS = [];
-for (let c = 1657; c <= 1677; c += 2) CARRIERS.push(c);
 const RES_WH = { qqvga: "160x120", qcif: "176x144", hqvga: "240x176", qvga: "320x240", cif: "400x296",
   hvga: "480x320", vga: "640x480", svga: "800x600", xga: "1024x768", hd: "1280x720",
   sxga: "1280x1024", uxga: "1600x1200", qxga: "2048x1536" };
-const BUTTONS = ["apply", "apply_radio", "preset_quality", "preset_smooth", "preset_lowlat",
+const BUTTONS = ["apply", "preset_quality", "preset_smooth", "preset_lowlat",
   "preset_balanced", "preset_max"];
 
-let state = { mcs: null, power: null, carrier: null, res: null, quality: null, fps: null };
-let selMcs = null;
 
 function fmt(v, digits) {
   if (v === null || v === undefined) return "–";
   return digits === undefined ? String(v) : Number(v).toFixed(digits);
 }
-const mhz = (c) => (1881.792 + (c - 1657) * 0.864).toFixed(3);
-const powerText = (i) => (i === null || i === undefined) ? "–" :
-  (i < POWER_DBM.length ? `idx ${i} · ${POWER_DBM[i] > 0 ? "+" : ""}${POWER_DBM[i]} dBm` : `idx ${i}`);
-const carrierText = (c) => (c === null || c === undefined) ? "–" : `${c} · ${mhz(c)} MHz`;
-
-// ---- build the radio controls ---------------------------------------------
-(function build() {
-  const seg = $("mcs_seg");
-  MCS_CAP.forEach((cap, m) => {
-    const b = document.createElement("button");
-    b.type = "button"; b.dataset.mcs = m;
-    b.innerHTML = `MCS ${m}<span>${cap}</span>`;
-    if (m < MCS_MIN_SUPPORTED) {
-      // Kept visible to document what exists, but the transmitter rejects it.
-      b.disabled = true;
-      b.title = "needs more subslots, not supported with the current 8-subslot packet";
-    } else {
-      b.addEventListener("click", () => { selMcs = m; dirty.add("mcs"); renderMcs(); });
-    }
-    seg.appendChild(b);
-  });
-  const sel = $("carrier");
-  for (const c of CARRIERS) {
-    const o = document.createElement("option");
-    o.value = c; o.textContent = `${c} — ${mhz(c)} MHz`;
-    sel.appendChild(o);
-  }
-})();
-
-function renderMcs() {
-  for (const b of $("mcs_seg").children) {
-    const m = Number(b.dataset.mcs);
-    b.classList.toggle("active-val", m === state.mcs);
-    b.classList.toggle("sel", dirty.has("mcs") && m === selMcs);
-  }
-}
-
 function setPending(id, isDirty) {
   const el = $(id).closest(".row").querySelector(".active");
   if (el) el.classList.toggle("pending", isDirty);
@@ -73,8 +25,6 @@ async function pollStatus() {
   try {
     const r = await fetch("/api/status", { cache: "no-store" });
     const s = await r.json();
-    state = { mcs: s.mcs, power: s.tx_power, carrier: s.carrier, res: s.res,
-              quality: s.jpeg_quality, fps: s.target_fps };
     $("fps").textContent = fmt(s.fps, 1);
     $("tfps").textContent = fmt(s.target_fps);
     $("kbps").textContent = fmt(s.kbps, 1);
@@ -90,9 +40,6 @@ async function pollStatus() {
     $("resync").textContent = fmt(s.resyncs);
     $("age").textContent = fmt(s.last_frame_age_ms);
     $("source").textContent = s.source || "";
-    $("hdr_radio").textContent = s.mcs === null || s.mcs === undefined ? "" :
-      `MCS ${s.mcs} · TX ${powerText(s.tx_power)} · carrier ${carrierText(s.carrier)}`;
-
     $("lat").textContent = fmt(s.latency_est_ms);
     $("backlog").textContent = fmt(s.backlog_ms);
     $("backlog_max").textContent = fmt(s.backlog_max_ms);
@@ -138,28 +85,14 @@ async function pollStatus() {
 
     // Show the device's ACTIVE values next to each control, and mirror them
     // into the controls unless the user is in the middle of changing them.
-    $("power_active").textContent = powerText(s.tx_power);
-    $("mcs_active").textContent = s.mcs === null || s.mcs === undefined ? "–" : `MCS ${s.mcs} (${MCS_CAP[s.mcs] || "?"})`;
-    $("carrier_active").textContent = carrierText(s.carrier);
     $("res_active").textContent = s.width ? `${(s.res || "").toUpperCase()} ${s.width}×${s.height}` : "–";
     $("quality_active").textContent = fmt(s.jpeg_quality);
     $("fps_active").textContent = s.target_fps ? `${s.target_fps} fps` : "–";
 
-    if (!dirty.has("power") && s.tx_power !== null && s.tx_power !== undefined) setSlider("power", s.tx_power);
-    if (!dirty.has("carrier") && s.carrier) {
-      if (!CARRIERS.includes(s.carrier)) {
-        const o = document.createElement("option");
-        o.value = s.carrier; o.textContent = `${s.carrier} — ${mhz(s.carrier)} MHz`;
-        $("carrier").appendChild(o);
-      }
-      $("carrier").value = s.carrier;
-    }
     if (!dirty.has("quality") && s.jpeg_quality) setSlider("quality", s.jpeg_quality);
     if (!dirty.has("res") && s.res) $("res").value = s.res;
     if (!dirty.has("fps") && s.target_fps) setSlider("fpsset", s.target_fps);
-    renderMcs();
-    for (const [id, key] of [["power", "power"], ["mcs_seg", "mcs"], ["carrier", "carrier"],
-                             ["res", "res"], ["quality", "quality"], ["fpsset", "fps"]])
+    for (const [id, key] of [["res", "res"], ["quality", "quality"], ["fpsset", "fps"]])
       setPending(id, dirty.has(key));
   } catch (e) {
     $("conn").textContent = "viewer reconnecting…";
@@ -190,7 +123,7 @@ function setSlider(id, v) {
 
 function showSlider(id) {
   const v = Number($(id).value);
-  $(id + "_v").textContent = id === "power" ? powerText(v) : (id === "fpsset" ? `${v} fps` : String(v));
+  $(id + "_v").textContent = id === "fpsset" ? `${v} fps` : String(v);
 }
 
 async function applyControls(body) {
@@ -223,17 +156,12 @@ async function applyControls(body) {
 
 function collect(keys) {
   const b = {};
-  if (keys.includes("power") && dirty.has("power")) b.power = Number($("power").value);
-  if (keys.includes("mcs") && dirty.has("mcs") && selMcs !== null) b.mcs = selMcs;
-  if (keys.includes("carrier") && dirty.has("carrier")) b.carrier = Number($("carrier").value);
   if (keys.includes("res") && dirty.has("res")) b.res = $("res").value;
   if (keys.includes("quality") && dirty.has("quality")) b.quality = Number($("quality").value);
   if (keys.includes("fps") && dirty.has("fps")) b.fps = Number($("fpsset").value);
   return b;
 }
 
-$("power").addEventListener("input", () => { showSlider("power"); dirty.add("power"); });
-$("carrier").addEventListener("change", () => dirty.add("carrier"));
 $("quality").addEventListener("input", () => { showSlider("quality"); dirty.add("quality"); });
 $("fpsset").addEventListener("input", () => { showSlider("fpsset"); dirty.add("fps"); });
 $("res").addEventListener("change", () => dirty.add("res"));
@@ -248,7 +176,6 @@ function applyKeys(keys) {
   }
   applyControls(b);
 }
-$("apply_radio").addEventListener("click", () => applyKeys(["power", "mcs", "carrier"]));
 $("apply").addEventListener("click", () => applyKeys(["res", "quality", "fps"]));
 
 function preset(res, quality, fps) {
@@ -273,6 +200,6 @@ $("stream").addEventListener("error", () => {
   setTimeout(() => { $("stream").src = "/stream?t=" + Date.now(); }, 1000);
 });
 
-showSlider("power"); showSlider("fpsset");
+showSlider("quality"); showSlider("fpsset");
 pollStatus();
 setInterval(pollStatus, 500);

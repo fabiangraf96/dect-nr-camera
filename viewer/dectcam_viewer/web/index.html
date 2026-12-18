@@ -13,7 +13,6 @@
   <span id="conn" class="pill">connecting…</span>
   <span id="source" class="muted"></span>
   <span class="spacer"></span>
-  <span id="hdr_radio" class="muted"></span>
 </header>
 
 <main>
@@ -68,41 +67,6 @@
   </div>
 
   <aside>
-    <section class="card ctl">
-      <h2>Radio <small>adjustable on the running link</small></h2>
-
-      <div class="row">
-        <div class="rowhead">
-          <label for="power">TX power</label>
-          <span class="active" title="value reported by the transmitter">active: <b id="power_active">–</b></span>
-        </div>
-        <div class="slider"><input id="power" type="range" min="0" max="13" step="1" value="7"><output id="power_v">–</output></div>
-        <small class="muted">index 0…13, nominal dBm (the modem caps at its power class)</small>
-      </div>
-
-      <div class="row">
-        <div class="rowhead">
-          <label>MCS <small class="muted">(modulation &amp; coding)</small></label>
-          <span class="active">active: <b id="mcs_active">–</b></span>
-        </div>
-        <div id="mcs_seg" class="seg"></div>
-        <small class="muted">% = link capacity relative to MCS 4 (higher needs better SNR). MCS 0–3 are greyed out: they need more subslots than the current 8-subslot packet.</small>
-      </div>
-
-      <div class="row">
-        <div class="rowhead">
-          <label for="carrier">Carrier <small class="muted">(band 1)</small></label>
-          <span class="active">active: <b id="carrier_active">–</b></span>
-        </div>
-        <select id="carrier"></select>
-        <small class="muted">moves both ends (~8 s), rolls back if the link does not follow</small>
-      </div>
-
-      <div class="buttons">
-        <button id="apply_radio" class="primary">Apply radio</button>
-      </div>
-    </section>
-
     <section class="card ctl">
       <h2>Camera <small>adjustable on the running stream</small></h2>
 

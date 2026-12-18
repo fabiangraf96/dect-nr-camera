@@ -207,41 +207,22 @@ int radio_stop_rx(void)
 }
 
 /*
- * Power index for control bursts. Starts at the build default and follows the
- * power the operator commands for the far end (see ctrl.c), so a distant
- * transmitter that was turned up can still hear us.
+ * One control transmission. Control always uses the fixed control PHY
+ * parameters (MCS 0, DECTCAM_CTRL_SUBSLOTS, max power), never the data link's.
+ * The caller owns stopping and restarting reception.
  */
-static uint8_t s_ctrl_power = CONFIG_DECTCAM_TX_POWER;
-
-void radio_set_ctrl_power(uint8_t idx)
-{
-	if (idx > 13) {
-		return;
-	}
-	if (idx != s_ctrl_power) {
-		LOG_INF("control burst power idx %u -> %u", s_ctrl_power, idx);
-	}
-	s_ctrl_power = idx;
-}
-
-uint8_t radio_ctrl_power(void)
-{
-	return s_ctrl_power;
-}
-
-/* One transmission. The caller owns stopping and restarting reception. */
 static int tx_once(const uint8_t *data, size_t len)
 {
 	struct dectcam_phy_hdr_type1 hdr = {
 		.header_format = 0,
 		.packet_length_type = 0,
-		.packet_length = DECTCAM_PKT_LEN_FIELD,
+		.packet_length = DECTCAM_CTRL_PKT_LEN_FIELD,
 		.short_network_id = (CONFIG_DECTCAM_NETWORK_ID & 0xff),
 		.transmitter_id_hi = (s_device_id >> 8),
 		.transmitter_id_lo = (s_device_id & 0xff),
-		.transmit_power = s_ctrl_power,
+		.transmit_power = DECTCAM_CTRL_POWER,
 		.reserved = 0,
-		.df_mcs = CONFIG_DECTCAM_MCS,
+		.df_mcs = DECTCAM_CTRL_MCS,
 	};
 
 	struct nrf_modem_dect_phy_tx_params tx = {
@@ -279,7 +260,7 @@ static int tx_once(const uint8_t *data, size_t len)
 
 int radio_send_ctrl_burst(const uint8_t *data, size_t len, int count, uint32_t gap_ms)
 {
-	if (len == 0 || len > (size_t)DECTCAM_TBS_BYTES || count <= 0) {
+	if (len == 0 || len > (size_t)DECTCAM_CTRL_TBS_BYTES || count <= 0) {
 		return -EINVAL;
 	}
 
@@ -389,9 +370,12 @@ int radio_init(radio_pdc_cb_t cb)
 
 	hwinfo_get_device_id((void *)&s_device_id, sizeof(s_device_id));
 
-	LOG_INF("DECT PHY up: device id %u, carrier %d, MCS %d, %d subslots (%d B TBS)",
+	LOG_INF("DECT PHY up: device id %u, carrier %d, data MCS %d, %d subslots (%d B TBS)",
 		s_device_id, CONFIG_DECTCAM_CARRIER, CONFIG_DECTCAM_MCS,
 		CONFIG_DECTCAM_PACKET_LEN_SUBSLOTS, DECTCAM_TBS_BYTES);
+	LOG_INF("control: MCS %d, %d subslots (%d B TBS), power idx %d (fixed)",
+		DECTCAM_CTRL_MCS, DECTCAM_CTRL_SUBSLOTS, DECTCAM_CTRL_TBS_BYTES,
+		DECTCAM_CTRL_POWER);
 
 	return 0;
 }
