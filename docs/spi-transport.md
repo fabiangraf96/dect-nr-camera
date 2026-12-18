@@ -1,9 +1,10 @@
 # SPI transport (branch `spi-transport`)
 
-Status: **design / work plan**. Nothing in here is implemented or flashed yet.
-Everything marked *verify* is a fact that could not be confirmed from the
-sources on this machine and must be checked on the bench or in the product
-specification before it is relied on.
+Status: RX nRF -> Raspberry Pi link **measured on hardware** (section 11, test
+generator, no camera). Sections 1-9 are the original design; section 10 the nRF
+implementation notes; section 11 the bench results. TX <- ESP32 SPI and the whole
+chain are still untested. Everything marked *verify* above is a fact that could not
+be confirmed from the sources on this machine.
 
 ## 1. Why, and what changes
 
@@ -418,8 +419,8 @@ Order matters: each hop is proven before it becomes a variable (as in `docs/wiri
 
 ## 10. nRF implementation notes (as built)
 
-Status: TX and RX build for SPI and UART (nRF9131 EK). **Not run on hardware**:
-nothing was flashed, so SPIS timing, the RDY race handling and throughput are untested.
+Status: TX and RX build for SPI and UART (nRF9131 EK). The RX side has since been
+run on hardware (section 11); the TX side has not.
 
 Deviations from the plan above:
 
@@ -450,3 +451,69 @@ Deviations from the plan above:
   size. Build: `SPI=1 TESTGEN=1 TESTGEN_KBPS=213 scripts/build_nrf.sh rx`, output in
   `nrf/build/rx-9131ek-spi-testgen`. There is **no runtime shell/CTRL knob**; the rate is
   compile-time. Real radio packets are still forwarded as well.
+
+## 11. Bench results: RX EK -> Raspberry Pi 3B (first hardware run)
+
+Setup: RX nRF9131 EK (SPI + testgen build, `SPI=1 TESTGEN=1`) wired to a Pi 3B
+(Debian 13 trixie, kernel 6.12, Python 3.13, libgpiod 2.x, `core_freq=400`,
+`core_freq_min=400`), `python viewer/web.py --spi /dev/spidev0.0 --rdy-gpio 25`.
+All counters are deltas over the measurement window (20 s, the 213 kB/s rows 120 s).
+
+**Caveat:** the TX board was still powered and transmitting its normal stream
+(about 55-65 kB/s, rssi -56 dBm). The RX forwards real radio packets too, so
+*payload rate = testgen rate + ~60 kB/s*. The frame counters (`frames_lost`) are
+meaningless in this mixed stream (two sources interleave fragments of different
+frames and the synthetic JPEGs do not decode); the loss judgement below rests on
+the block and packet layer, where any lost byte shows: `blk_gap`, `blk_bad`,
+`dropped_flags` (set by the nRF when its ring overflowed), `crc_errors`, `resyncs`.
+
+| testgen | SPI clock | payload on the wire | blocks/s | blk_gap / blk_bad / crc | DROPPED flags / resyncs | Pi CPU (python) | verdict |
+|---|---|---|---|---|---|---|---|
+| 100 kB/s | 4 MHz | 159 kB/s | 172 | 0 / 0 / 0 | 0 / 0 | 26 % of one core | clean |
+| 100 kB/s | 8 MHz | 159 kB/s | 217 | 0 / 0 / 0 | 0 / 0 | 40 % | clean |
+| 213 kB/s | 2 MHz | 199 kB/s (ceiling) | 98 | 0 / 0 / 0 | 1343 / 1339 | 21 % | **loses data**: 2 MHz cannot carry 213 + 60 |
+| 213 kB/s | 4 MHz | 267 kB/s | 166 | 0 / 0 / 0 | 0 / 0 (120 s) | 33 % | clean |
+| 213 kB/s | 8 MHz | 267 kB/s | 265 | 0 / 0 / 0 | 0 / 0 (120 s) | 47 % | clean |
+| 400 kB/s | 4 MHz | 349 kB/s (ceiling) | 171 | 0 / 0 / 0 | 2202 / 2201 | 33 % | ring overflow |
+| 400 kB/s | 8 MHz | 455 kB/s | 257 | 0 / 0 / 0 | 0 / 0 | 49 % | clean |
+| 800 kB/s | 8 MHz | 523 kB/s (ceiling) | 256 | 0 / 0 / 0 | 991 / 990 | 49 % | ring overflow |
+
+* **No block was ever corrupted or lost on the wire** (`blk_bad = blk_gap = 0`,
+  zero packet CRC errors, `rdy_timeouts = 0`, `slave_restarts = 0` in every run).
+  The only losses are the ones the design intends: when the offered load exceeds
+  the bus capacity the nRF ring overflows and sets `DROPPED`.
+* **Capacity** (payload, Pi 3 + Python master): about 200 kB/s at 2 MHz, 350 kB/s
+  at 4 MHz, 520 kB/s at 8 MHz. Cycle time per 2 kB block: 8 MHz about 3.9 ms
+  (2.05 ms on the wire), 4 MHz about 5.8 ms (4.1 ms), 2 MHz about 10 ms. So the
+  fixed per-block overhead on the Pi is 1.5-1.9 ms, more than the 0.3 ms assumed
+  in section 3; the 213 kB/s radio case still fits at 4 MHz with 40 % headroom.
+* **Recommended clock: 4 MHz.** It carries 213 kB/s with 40 % headroom, needs fewer
+  RDY wakeups than 8 MHz (166 vs 265 blocks/s with the same payload; Pi CPU
+  33 % vs 47 % of one core) and has the more forgiving signal integrity on a
+  breadboard. 8 MHz also ran clean for 120 s and is the choice if more than
+  about 340 kB/s is ever needed.
+* **RDY behaviour:** idle blocks are not seen while the generator runs (the ring is
+  never empty). `rdy_stuck` is 0 after the fix below. nRF `tx_slow` (a block that
+  waited more than 10 ms for the master) stayed at 0-2 per run, longest arm to END
+  wait 4-6 ms.
+* The first run also showed `STATS` from the TX path arriving (`pdc_ok`, rssi),
+  i.e. the packet layer is intact end to end.
+
+Bugs found and fixed on the way (both in the viewer, neither in the firmware):
+
+1. **`wait_rdy(level=False)` cost 5 ms per block** (`rdy_stuck` incremented on
+   almost every block, throughput stuck at about 200 kB/s with constant DROPPED).
+   The slave re-arms and raises RDY again within tens of microseconds of END,
+   far faster than a Python thread returns from the ioctl, so the "RDY went low"
+   level was never observable and the wait ran into its 5 ms timeout. Now the
+   falling edge event (queued in the kernel) is the proof that END was processed;
+   `SpidevGpiodLink.transfer()` clears the flag, `wait_rdy(False)` consumes it.
+2. **`proto.crc16` was a pure Python byte loop** (about 3 us per byte on a Pi 3), so the
+   reader thread was CPU bound at about 250 kB/s and the slave ring overflowed. It
+   now uses `binascii.crc_hqx(data, 0xFFFF)` (identical CRC-16/CCITT-FALSE, in C;
+   the Python loop stays as `crc16_py` and the equivalence is checked).
+
+Not measured yet: the Pi -> RX control direction (`tx_blocks` stayed 0, nothing sent),
+idle-mode behaviour with no stream, a 10 minute soak, SCK on a scope. Pi setup notes:
+the Pi 3 SD card was 98 % full at the start, do not copy `viewer/.venv` to it (it is
+312 MB); the Pi logged one undervoltage event right after boot, use a 2.5 A supply.
