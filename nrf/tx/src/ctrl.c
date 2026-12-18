@@ -39,8 +39,8 @@ LOG_MODULE_DECLARE(dectcam_tx, CONFIG_DECTCAM_LOG_LEVEL);
  * 25 ms apart, so a window narrower than that could fall between two of them
  * and hear nothing at all.
  */
-#define LISTEN_PERIOD_MS 200
-#define LISTEN_MS        30
+#define LISTEN_PERIOD_MS CONFIG_DECTCAM_TX_LISTEN_PERIOD_MS
+#define LISTEN_MS        CONFIG_DECTCAM_TX_LISTEN_MS
 
 /*
  * Carrier change, and why it is done the way it is.

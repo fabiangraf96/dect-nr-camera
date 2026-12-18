@@ -517,3 +517,57 @@ Not measured yet: the Pi -> RX control direction (`tx_blocks` stayed 0, nothing 
 idle-mode behaviour with no stream, a 10 minute soak, SCK on a scope. Pi setup notes:
 the Pi 3 SD card was 98 % full at the start, do not copy `viewer/.venv` to it (it is
 312 MB); the Pi logged one undervoltage event right after boot, use a 2.5 A supply.
+
+## 12. End-to-end bench: camera ESP32 == SPI ==> TX EK ~DECT~> RX EK == SPI ==> Pi
+
+Both SPI legs in the chain (ESP32-S3 -> nRF9131 EK TX at 4 MHz, RX EK -> Raspberry Pi 3B
+at 4 MHz), MCS4, 8 subslots, camera fps 30 (`fps 30` is acked over the control path),
+TX power 4 dBm, boards a few metres apart. Numbers are the Pi viewer's `/api/status`
+deltas over 15 s (`rx_uart_bytes`, `frames_ok`, `frames_lost`), after 6 s settling.
+
+| config | kB/s at Pi | fps | lost frames | latency_est (median) | rx_q_drops |
+|---|---|---|---|---|---|
+| UART baseline (earlier) VGA q6 | 80-95 | ~5 | - | - | - |
+| UART baseline (earlier) QXGA q4 | 80-95 | 0.5 | - | - | - |
+| SPI VGA q4 | 201 | 20.6 | 0 | 162 ms | 0 |
+| SPI VGA q6 | 182-195 | 22.5 | 0 | 159-169 ms | 0 |
+| SPI VGA q10 | 194 | 24.4 | 0 | 159 ms | 0 |
+| SPI HD 1280x720 q6 | 189 | 8.2 | 0 | 192 ms | 0 |
+| SPI SXGA q6 | 157 | 4.9 | 0 | 249 ms | 0 |
+| SPI UXGA q6 | 179 | 3.4 | 0 | 347 ms | 0 |
+| SPI QXGA q4 | 170-174 | 1.4 | 0 | 731-752 ms | 0 |
+| SPI QXGA q6 | 164 | 1.85 | 0 | 538 ms | 0 |
+| SPI QXGA q8 | 158 | 2.2 | 0 | 476 ms | 0 |
+| SPI QXGA q11 | 158 | 2.2 | 0 | 454 ms | 0 |
+| TX internal test pattern (no camera) | 212.9 (TX: 217.6, 311 pkt/s) | - | - | - | 0 |
+
+Zero lost frames, zero CRC errors, zero resyncs in every run; 0 `rx_q_drops`.
+That is 2x the UART throughput at VGA and 3.5x at QXGA q4 (0.5 -> 1.4 fps),
+VGA q6 goes from ~5 to ~22 fps.
+
+Counters while streaming VGA q4 (TX console): radio 200 kB/s, 290 pkt/s, 0 radio errors;
+`spi blk ok 33185 bad 0 gap 0`, `ring peak 0` (the SPI ring never held more than a
+block). So the ESP32 -> TX SPI leg is not the limit and never back-pressures.
+
+### Bottleneck
+
+The DECT NR+ radio. With the test pattern (no camera, no SPI in front of the TX) the
+link carries 217.6 kB/s at the TX and 212.9 kB/s arrive at the Pi, with 0 drops at RX
+and Pi, so the RX EK -> Pi SPI leg and the viewer also keep up with the full radio
+rate. With the camera the radio runs at ~200 kB/s (92 % of the pattern rate), the rest
+is the TX control listen window (30 ms every 200 ms, now configurable with
+`CONFIG_DECTCAM_TX_LISTEN_MS` / `_PERIOD_MS`) and gaps between frames. Large frames
+(QXGA, 70-125 kB) reach only 158-174 kB/s: per-frame latency is about frame size /
+200 kB/s plus camera capture/encode time; with a single frame in flight the ESP32 has
+idle gaps between frames, not investigated further (candidate: more camera frame
+buffers / capture overlap).
+
+### Control path
+
+`POST /api/control` (res, quality, fps) from the Pi viewer goes Pi -> RX (SPI) ->
+radio -> TX -> ESP32 (SPI MISO) and is acked ("resolution qxga: applied", "fps 30:
+applied", rtt about 1.1-1.2 s); the next FRAME_META and the JPEG geometry changed
+accordingly (640x480 <-> 2048x1536 in the sweeps above). With the TX pattern build the
+ESP32 is not reachable and the acks time out as expected.
+
+Not done: web UI screenshots (skipped on request).

@@ -52,6 +52,23 @@ config DECTCAM_TX_TEST_PATTERN
 	  radio link can be brought up and measured on its own. Pairs with the
 	  receiver and the PC viewer to validate everything except the camera.
 
+config DECTCAM_TX_LISTEN_MS
+	int "Control listen window (ms)"
+	default 30
+	range 5 100
+	help
+	  Every DECTCAM_TX_LISTEN_PERIOD_MS the transmitter stops sending video
+	  and listens this long for control commands from the receiver. The
+	  receiver sends its copies 25 ms apart for a second, so the window
+	  length times the number of windows per burst decides the chance of
+	  hearing a command. The time is lost to video: 30 ms every 200 ms is
+	  15 % of the air time.
+
+config DECTCAM_TX_LISTEN_PERIOD_MS
+	int "Control listen period (ms)"
+	default 200
+	range 50 2000
+
 config DECTCAM_TX_TEST_PATTERN_SIZE
 	int "Test pattern frame size (bytes)"
 	default 6000

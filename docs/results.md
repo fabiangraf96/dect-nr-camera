@@ -270,3 +270,21 @@ Radio: 0 CRC errors, 0 RX restarts in every run. Worst UART chunk ~1.03 s = host
 Loss is therefore RX ring overflow during host read stalls, not radio. 94000 B/s is at the edge
 (line is ~100 kB/s); keep the default 80000 (stable, headroom to absorb ~1 s host stalls).
 cam res during streaming: now serialised by a mutex in esp32/main/cam.c (held grab..release).
+
+## SPI transport, end to end (ESP32 == SPI ==> TX ~DECT~> RX == SPI ==> Pi)
+
+Both UART links replaced by SPI at 4 MHz; MCS4, fps 30. Details: docs/spi-transport.md section 12.
+
+| config | kB/s | fps | lost | latency |
+|---|---|---|---|---|
+| UART, VGA q6 | 80-95 | ~5 | 0 | - |
+| SPI VGA q4 | 201 | 20.6 | 0 | 162 ms |
+| SPI VGA q6 | 182-195 | 22.5 | 0 | ~165 ms |
+| SPI HD q6 | 189 | 8.2 | 0 | 192 ms |
+| SPI SXGA q6 | 157 | 4.9 | 0 | 249 ms |
+| SPI UXGA q6 | 179 | 3.4 | 0 | 347 ms |
+| SPI QXGA q4 | 170-174 | 1.4 | 0 | ~740 ms |
+| SPI QXGA q11 | 158 | 2.2 | 0 | 454 ms |
+| SPI TX test pattern | 212.9 at Pi | - | - | - |
+
+Bottleneck is now the DECT radio (200-217 kB/s); the SPI legs and the Pi keep up (0 drops, 0 CRC errors).
