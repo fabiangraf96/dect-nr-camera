@@ -27,7 +27,7 @@ import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from dectcam_viewer import proto  # noqa: E402
+from dectcam_viewer import control, proto  # noqa: E402
 from dectcam_viewer.source import FileSource  # noqa: E402
 from dectcam_viewer.webserver import BOUNDARY, Hub, make_server  # noqa: E402
 
@@ -57,9 +57,10 @@ def make_jpeg() -> bytes:
     return b"\xff\xd8" + b"\x00" * 3000 + b"\xff\xd9"
 
 
-def frame_packets(frame_id: int, jpeg: bytes, w=W, h=H, q=Q, fps=FPS) -> bytes:
+def frame_packets(frame_id: int, jpeg: bytes, w=W, h=H, q=Q, fps=FPS,
+                  carrier=1665, mcs=2, power=9) -> bytes:
     out = proto.encode(proto.TYPE_FRAME_META, frame_id, payload=proto.Meta(w, h, q, fps, 1024).pack())
-    out += proto.encode(proto.TYPE_RADIO_CFG, payload=proto.RadioCfg(1665, 2, 9, 4, 1024).pack())
+    out += proto.encode(proto.TYPE_RADIO_CFG, payload=proto.RadioCfg(carrier, mcs, power, 4, 1024).pack())
     out += proto.encode(proto.TYPE_STATS, payload=proto.Stats(
         int(RSSI_DBM * 2), int(SNR_DB * 4), 100, 3, 200, 0, 0).pack())
     chunks = [jpeg[i:i + 1024] for i in range(0, len(jpeg), 1024)]
@@ -77,6 +78,7 @@ class FakeReceiver:
     def __init__(self, jpeg: bytes) -> None:
         self.jpeg = jpeg
         self.w, self.h, self.q, self.fps = W, H, Q, FPS
+        self.carrier, self.mcs, self.power = 1665, 2, 9
         self.fid = 0
         self.last = 0.0
         self.q_out: "collections.deque[bytes]" = collections.deque()
@@ -93,7 +95,8 @@ class FakeReceiver:
         if now - self.last >= 1.0 / 25:
             self.last = now
             self.fid += 1
-            return frame_packets(self.fid, self.jpeg, self.w, self.h, self.q, self.fps)
+            return frame_packets(self.fid, self.jpeg, self.w, self.h, self.q, self.fps,
+                                 self.carrier, self.mcs, self.power)
         return b""
 
     def write(self, data: bytes) -> None:
@@ -108,6 +111,13 @@ class FakeReceiver:
                 self.q = c.arg32
             elif c.opcode == proto.CTRL_SET_FPS:
                 self.fps = c.arg32
+            elif c.opcode == proto.CTRL_SET_MCS:
+                self.mcs = c.arg32
+            elif c.opcode == proto.CTRL_SET_TX_POWER:
+                self.power = c.arg32
+            elif c.opcode == proto.CTRL_SET_CARRIER:
+                self.carrier = c.arg32  # applied; the real link answers on the new one
+                continue                # a carrier change is never ACKed
             ack = proto.encode_ctrl(proto.CTRL_ACK, c.seq, proto.ACK_OK)
             with self.lock:
                 self.q_out.append(ack)
@@ -226,10 +236,30 @@ def test_fake_receiver(jpeg: bytes) -> None:
         assert st == 200 and r["ok"], r
         assert (proto.CTRL_SET_MCS, 3) == (src.writes[-1].opcode, src.writes[-1].arg32)
 
+        # Radio group: power and MCS are ACKed and show up as RADIO_CFG in status.
+        assert s["tx_power"] == 9 and s["carrier"] == 1665 and s["carrier_mhz"] == 1888.704, s
+        st, r = post(base, "/api/control", {"power": 12, "mcs": 4})
+        assert st == 200 and r["ok"], r
+        assert [x["control"] for x in r["results"]] == ["mcs", "power"], r
+        assert [(c.opcode, c.arg32) for c in src.writes[-2:]] == \
+            [(proto.CTRL_SET_MCS, 4), (proto.CTRL_SET_TX_POWER, 12)], src.writes[-2:]
+        ok = wait_for(lambda: (lambda s: s["mcs"] == 4 and s["tx_power"] == 12)(
+            json.loads(get(base, "/api/status")[2])))
+        assert ok, "status did not reflect mcs/power"
+        # Carrier: never ACKed; success = the link ends up on it after the settle time.
+        control.CARRIER_SETTLE_S = 0.6
+        st, r = post(base, "/api/control", {"carrier": 1667})
+        assert st == 200 and r["ok"], r
+        assert r["results"][0]["result"] == "carrier 1667: link moved", r
+        assert (src.writes[-1].opcode, src.writes[-1].arg32) == (proto.CTRL_SET_CARRIER, 1667)
+        s = json.loads(get(base, "/api/status")[2])
+        assert s["carrier"] == 1667 and s["tx_power"] == 12 and s["mcs"] == 4, s
+
         # Control: invalid input is rejected without touching the link.
         n = len(src.writes)
         for bad in ({"quality": 3}, {"quality": 64}, {"res": "huge"}, {"fps": "x"},
-                    {"mcs": 5}, {"bogus": 1}, {}):
+                    {"mcs": 5}, {"power": 14}, {"power": -1}, {"carrier": 1666}, {"carrier": 1655},
+                    {"carrier": 1679}, {"carrier": "x"}, {"bogus": 1}, {}):
             st, r = post(base, "/api/control", bad)
             assert st == 400 and not r["ok"], (bad, st, r)
         assert len(src.writes) == n

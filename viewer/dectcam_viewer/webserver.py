@@ -13,7 +13,7 @@ Endpoints::
     GET  /snapshot.jpg  the most recent frame, untouched JPEG bytes
     GET  /api/status    JSON with live numbers
     POST /api/control   {"quality":N} {"res":"vga"} {"fps":N} {"mcs":N}
-                        {"power":N}; several keys may be combined
+                        {"power":N} {"carrier":N}; several keys may be combined
 
 JPEG bytes are passed through exactly as the camera produced them.
 """
@@ -63,11 +63,14 @@ _NUMERIC_CONTROLS: Dict[str, Tuple[int, int, int]] = {
     "fps": (proto.CTRL_SET_FPS, 1, 30),
     "mcs": (proto.CTRL_SET_MCS, 0, 4),
     "power": (proto.CTRL_SET_TX_POWER, 0, 13),
+    # Band 1; odd numbers only (the 0.864 MHz raster carries 1.728 MHz channels).
+    "carrier": (proto.CTRL_SET_CARRIER, 1657, 1677),
 }
 
 #: Order commands are issued in when several arrive together: resolution first
-#: because the camera restarts its pipeline on it.
-_CONTROL_ORDER = ("res", "quality", "fps", "mcs", "power")
+#: because the camera restarts its pipeline on it; the carrier last because it
+#: moves the whole link (and is never ACKed on the old channel).
+_CONTROL_ORDER = ("res", "quality", "fps", "mcs", "power", "carrier")
 
 
 class ControlError(ValueError):
@@ -102,6 +105,8 @@ def parse_control(body: dict) -> list:
             raise ControlError(f"{key} must be an integer")
         if not lo <= val <= hi:
             raise ControlError(f"{key} must be {lo}..{hi}")
+        if key == "carrier" and val % 2 == 0:
+            raise ControlError("carrier must be odd (1657, 1659 ... 1677)")
         cmds.append((key, op, val, f"{key} {val}"))
     return cmds
 
@@ -347,6 +352,7 @@ class Hub:
                 "mcs": radio.mcs if radio else None,
                 "tx_power": radio.tx_power if radio else None,
                 "carrier": radio.carrier if radio else None,
+                "carrier_mhz": round(radio.mhz, 3) if radio else None,
                 "rssi_dbm": stats.rssi_dbm if stats else None,
                 "snr_db": stats.snr_db if stats else None,
                 "pdc_ok": stats.pdc_ok if stats else None,
@@ -421,7 +427,9 @@ class Hub:
                     res = self.ctrl.last_result
                     return {
                         "sent": True,
-                        "acked": res.endswith(": applied"),
+                        # A carrier change is judged by where the link ends up
+                        # (see control.CARRIER_SETTLE_S), not by an ACK.
+                        "acked": res.endswith((": applied", ": link moved")),
                         "result": res,
                         "rtt_ms": int((time.monotonic() - t0) * 1000),
                     }

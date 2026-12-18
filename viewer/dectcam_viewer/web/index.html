@@ -9,62 +9,108 @@
 </head>
 <body>
 <header>
-  <h1>dectcam</h1>
+  <h1>dectcam <small>DECT NR+ camera link</small></h1>
   <span id="conn" class="pill">connecting…</span>
   <span id="source" class="muted"></span>
+  <span class="spacer"></span>
+  <span id="hdr_radio" class="muted"></span>
 </header>
 
 <main>
-  <section class="video">
-    <img id="stream" src="/stream" alt="live stream">
-    <div id="nosignal" class="nosignal hidden">no frames</div>
-    <div id="serialwarn" class="serialwarn hidden"></div>
-    <div id="waiting" class="waiting hidden">
-      <span id="waiting_txt">waiting for frame</span>
-      <div class="bar"><div id="waiting_bar"></div></div>
+  <div class="left">
+    <section class="video">
+      <img id="stream" src="/stream" alt="live stream">
+      <div id="nosignal" class="nosignal hidden">no frames</div>
+      <div id="serialwarn" class="serialwarn hidden"></div>
+      <div id="waiting" class="waiting hidden">
+        <span id="waiting_txt">waiting for frame</span>
+        <div class="bar"><div id="waiting_bar"></div></div>
+      </div>
+    </section>
+
+    <div class="cards3">
+      <section class="card">
+        <h2>Link</h2>
+        <dl class="grid">
+          <dt>RSSI</dt><dd><span id="rssi">–</span> <small>dBm</small></dd>
+          <dt>SNR</dt><dd><span id="snr">–</span> <small>dB</small></dd>
+          <dt>throughput</dt><dd><span id="kbps">–</span> <small>kB/s</small></dd>
+          <dt>frames lost</dt><dd><span id="loss">–</span> <small>%</small> <small class="muted">(<span id="frames">–</span> ok)</small></dd>
+          <dt>CRC errors</dt><dd><span id="crc">–</span> <small class="muted">(radio <span id="pdccrc">–</span>)</small></dd>
+          <dt>resyncs</dt><dd id="resync">–</dd>
+        </dl>
+      </section>
+
+      <section class="card">
+        <h2>Stream</h2>
+        <dl class="grid">
+          <dt>fps</dt><dd><span id="fps">–</span> <small>/ <span id="tfps">–</span> target</small></dd>
+          <dt>resolution</dt><dd id="resolution">–</dd>
+          <dt>JPEG quality</dt><dd id="jq">–</dd>
+          <dt>JPEG size</dt><dd><span id="jsize">–</span> <small>kB</small></dd>
+          <dt>frame age</dt><dd><span id="age">–</span> <small>ms</small></dd>
+          <dt>since last frame</dt><dd><span id="since">–</span> <small>ms</small></dd>
+        </dl>
+      </section>
+
+      <section class="card">
+        <h2>Delay</h2>
+        <dl class="grid">
+          <dt>est. delay</dt><dd><span id="lat">–</span> <small>ms</small></dd>
+          <dt>link backlog</dt><dd><span id="backlog">–</span> <small>ms</small> <small class="muted">(max <span id="backlog_max">–</span>)</small></dd>
+          <dt>camera age</dt><dd><span id="espage">–</span> <small>ms</small></dd>
+          <dt>frame time</dt><dd><span id="xfer">–</span> <small>ms</small> <small class="muted">(exp. <span id="estframe">–</span>)</small></dd>
+          <dt>freezes</dt><dd id="freezes">–</dd>
+        </dl>
+        <div id="expect" class="muted small"></div>
+      </section>
     </div>
-  </section>
+  </div>
 
   <aside>
-    <section class="card">
-      <h2>Status</h2>
-      <dl class="grid">
-        <dt>fps</dt><dd><span id="fps">–</span> <small>/ <span id="tfps">–</span> target</small></dd>
-        <dt>rate</dt><dd><span id="kbps">–</span> <small>kB/s</small></dd>
-        <dt>frames lost</dt><dd><span id="loss">–</span> <small>%</small> <small class="muted">(<span id="frames">–</span> ok)</small></dd>
-        <dt>resolution</dt><dd id="resolution">–</dd>
-        <dt>JPEG quality</dt><dd id="jq">–</dd>
-        <dt>JPEG size</dt><dd><span id="jsize">–</span> <small>kB</small></dd>
-        <dt>MCS</dt><dd id="mcs">–</dd>
-        <dt>RSSI</dt><dd><span id="rssi">–</span> <small>dBm</small></dd>
-        <dt>SNR</dt><dd><span id="snr">–</span> <small>dB</small></dd>
-        <dt>CRC errors</dt><dd><span id="crc">–</span> <small class="muted">(radio <span id="pdccrc">–</span>)</small></dd>
-        <dt>resyncs</dt><dd id="resync">–</dd>
-        <dt>frame age</dt><dd><span id="age">–</span> <small>ms</small></dd>
-      </dl>
-    </section>
+    <section class="card ctl">
+      <h2>Radio <small>adjustable on the running link</small></h2>
 
-    <section class="card">
-      <h2>Delay</h2>
-      <dl class="grid">
-        <dt>est. delay</dt><dd><span id="lat">–</span> <small>ms</small> <small class="muted" title="camera age + link backlog, relative to an idle link; add one frame transfer time and the browser">(+ frame time)</small></dd>
-        <dt>link backlog</dt><dd><span id="backlog">–</span> <small>ms</small> <small class="muted">(max <span id="backlog_max">–</span>)</small></dd>
-        <dt>camera age</dt><dd><span id="espage">–</span> <small>ms</small></dd>
-        <dt>frame time</dt><dd><span id="xfer">–</span> <small>ms</small> <small class="muted">(expected <span id="estframe">–</span>)</small></dd>
-        <dt>since last frame</dt><dd><span id="since">–</span> <small>ms</small></dd>
-        <dt>freezes</dt><dd id="freezes">–</dd>
-      </dl>
-      <div id="expect" class="muted small"></div>
-    </section>
-
-    <section class="card">
-      <h2>Controls</h2>
       <div class="row">
-        <label for="quality">JPEG quality <small class="muted">(lower = sharper)</small></label>
-        <div class="slider"><input id="quality" type="range" min="4" max="30" step="1" value="6"><output id="quality_v">6</output></div>
+        <div class="rowhead">
+          <label for="power">TX power</label>
+          <span class="active" title="value reported by the transmitter">active: <b id="power_active">–</b></span>
+        </div>
+        <div class="slider"><input id="power" type="range" min="0" max="13" step="1" value="7"><output id="power_v">–</output></div>
+        <small class="muted">index 0…13, nominal dBm (the modem caps at its power class)</small>
       </div>
+
       <div class="row">
-        <label for="res">Resolution</label>
+        <div class="rowhead">
+          <label>MCS <small class="muted">(modulation &amp; coding)</small></label>
+          <span class="active">active: <b id="mcs_active">–</b></span>
+        </div>
+        <div id="mcs_seg" class="seg"></div>
+        <small class="muted">% = link capacity relative to MCS 4 (higher needs better SNR)</small>
+      </div>
+
+      <div class="row">
+        <div class="rowhead">
+          <label for="carrier">Carrier <small class="muted">(band 1)</small></label>
+          <span class="active">active: <b id="carrier_active">–</b></span>
+        </div>
+        <select id="carrier"></select>
+        <small class="muted">moves both ends (~8 s), rolls back if the link does not follow</small>
+      </div>
+
+      <div class="buttons">
+        <button id="apply_radio" class="primary">Apply radio</button>
+      </div>
+    </section>
+
+    <section class="card ctl">
+      <h2>Camera <small>adjustable on the running stream</small></h2>
+
+      <div class="row">
+        <div class="rowhead">
+          <label for="res">Resolution</label>
+          <span class="active">active: <b id="res_active">–</b></span>
+        </div>
         <select id="res">
           <option value="qqvga">QQVGA 160×120</option>
           <option value="qcif">QCIF 176×144</option>
@@ -81,27 +127,40 @@
           <option value="qxga">QXGA 2048×1536</option>
         </select>
       </div>
+
       <div class="row">
-        <label for="fpsset">Frame rate</label>
+        <div class="rowhead">
+          <label for="quality">JPEG quality <small class="muted">(lower = sharper)</small></label>
+          <span class="active">active: <b id="quality_active">–</b></span>
+        </div>
+        <div class="slider"><input id="quality" type="range" min="4" max="30" step="1" value="6"><output id="quality_v">6</output></div>
+      </div>
+
+      <div class="row">
+        <div class="rowhead">
+          <label for="fpsset">Target frame rate</label>
+          <span class="active">active: <b id="fps_active">–</b></span>
+        </div>
         <div class="slider"><input id="fpsset" type="range" min="1" max="30" step="1" value="5"><output id="fpsset_v">5</output></div>
         <small class="muted">30 = as fast as the link allows</small>
       </div>
-      <div class="row">
-        <label for="mcs_set">MCS</label>
-        <select id="mcs_set">
-          <option value="">(unchanged)</option>
-          <option>0</option><option>1</option><option>2</option><option>3</option><option>4</option>
-        </select>
-      </div>
+
       <div class="buttons">
-        <button id="apply" class="primary">Apply</button>
+        <button id="apply" class="primary">Apply camera</button>
+        <button id="snapshot">Snapshot</button>
+      </div>
+      <div class="presets">
+        <span class="muted">Presets</span>
         <button id="preset_lowlat" title="HVGA, quality 10, up to 10 fps: lowest delay">Low latency</button>
         <button id="preset_balanced" title="VGA, quality 8, up to 8 fps">Balanced</button>
         <button id="preset_quality" title="VGA, quality 6, 5 fps">Quality first</button>
         <button id="preset_smooth" title="QVGA, quality 12, 15 fps">Smooth</button>
         <button id="preset_max" title="QXGA 2048x1536, quality 8: about 1 frame per second">Max quality</button>
-        <button id="snapshot">Snapshot</button>
       </div>
+    </section>
+
+    <section class="card ctl">
+      <h2>Last command <small>acknowledged by the transmitter</small></h2>
       <div id="ctrl_result" class="result muted">–</div>
     </section>
   </aside>
