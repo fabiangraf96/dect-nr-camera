@@ -1,8 +1,7 @@
-# DECT NR+ live camera link
+# DectCam
 
-Live JPEG video from an ESP32-S3 camera over a DECT NR+ link (2 × nRF9131 EK) to a Raspberry Pi web viewer.
-Browser UI during a range test (QXGA 2048×1536, MCS 0, +19 dBm): all radio and camera
-settings are adjustable at runtime and the active values are shown live.
+Live video link from an ESP32-S3 camera over a DECT NR+ link (2 × nRF9131 EK) to a Raspberry Pi web viewer.
+A Browser UI allos adjusting all radio and camera settings at runtime.
 
 <p align="center">
   <img src="docs/webui_range.png" alt="Browser UI with live image and settings" width="800" />
@@ -11,7 +10,7 @@ settings are adjustable at runtime and the active values are shown live.
 ## Architecture
 
 ```
-OV3660 ─ ESP32-S3 ══ SPI ══ nRF9131 EK (TX) ~~ DECT NR+ ~~ nRF9131 EK (RX) ══ SPI ══ Raspberry Pi 3B ── HTTP :8089 ──► browser
+OV3660 ─ ESP32-S3 ══ SPI ══ nRF9131 EK (TX) ~~ DECT NR+ ~~ nRF9131 EK (RX) ══ SPI ══ Raspberry Pi ── HTTP :8089 ──► browser
  camera   JPEG frags  master   slave                          slave                  master   viewer (Python)
 ```
 
@@ -25,6 +24,10 @@ OV3660 ─ ESP32-S3 ══ SPI ══ nRF9131 EK (TX) ~~ DECT NR+ ~~ nRF9131 EK 
 - ESP32-S3 camera board with OV2640/OV3660 and PSRAM (developed on Freenove ESP32-S3 WROOM CAM)
 - Raspberry Pi 3B (Raspberry Pi OS, SPI enabled, 2.5 A supply)
 - 6 × 1 kΩ resistors, jumper wires, common ground
+
+![Setup photo](docs/setup.jpg)
+
+*Setup: receiver (RX EK + Raspberry Pi 3B) left, transmitter (ESP32-S3 camera + TX EK, power bank) right.*
 
 ## Wiring
 
