@@ -148,6 +148,25 @@ static int cmd_stats(int argc, char **argv)
 	printf("frames dropped : %lu\n", (unsigned long)st.frames_dropped);
 	printf("rx junk bytes  : %lu\n", (unsigned long)st.rx_junk);
 	printf("free heap      : %lu\n", (unsigned long)esp_get_free_heap_size());
+#if CONFIG_DECTCAM_TRANSPORT_SPI
+	{
+		struct link_spi_stats sp;
+
+		link_spi_get_stats(&sp);
+		printf("spi blocks     : %lu (ok %lu, idle %lu, none %lu, bad %lu, gap %lu)\n",
+		       (unsigned long)sp.blocks, (unsigned long)sp.blk_ok, (unsigned long)sp.blk_idle,
+		       (unsigned long)sp.blk_none, (unsigned long)sp.blk_bad, (unsigned long)sp.blk_gap);
+		printf("spi tx         : %lu blocks, %lu B, %lu retries, ack mismatch %lu\n",
+		       (unsigned long)sp.tx_blocks, (unsigned long)sp.tx_bytes,
+		       (unsigned long)sp.tx_retries, (unsigned long)sp.ack_mismatch);
+		printf("spi rdy        : timeouts %lu, stuck %lu, slave restarts %lu, busy %lu\n",
+		       (unsigned long)sp.rdy_timeouts, (unsigned long)sp.rdy_stuck,
+		       (unsigned long)sp.slave_restarts, (unsigned long)sp.busy_flags);
+		printf("spi misc       : xfer errors %lu, ring-full waits %lu, cmd overflow %lu\n",
+		       (unsigned long)sp.xfer_errors, (unsigned long)sp.ring_full_waits,
+		       (unsigned long)sp.cmd_overflow);
+	}
+#endif
 	return 0;
 }
 

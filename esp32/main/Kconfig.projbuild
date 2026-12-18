@@ -51,7 +51,7 @@ config DECTCAM_TARGET_FPS
       rate is whatever the UART drains.
 
 config DECTCAM_LINK_RATE_BPS
-    int "UART rate cap towards the nRF (bytes/s, 0 = none)"
+    int "Link rate cap towards the nRF (bytes/s, 0 = none)"
     default 80000
     help
       1 Mbaud carries at most 100000 B/s. The receiver's own UART to the PC
@@ -87,6 +87,95 @@ config DECTCAM_HMIRROR
     default n
 
 comment "Link to the nRF9151 transmitter"
+
+choice DECTCAM_TRANSPORT
+    prompt "Transport to the nRF transmitter"
+    default DECTCAM_TRANSPORT_UART
+    help
+      How the packet stream reaches the nRF9131/9151 transmitter. The packets
+      (docs/protocol.md) are identical either way; only the byte transport
+      below them changes. Both ends must be built for the same transport.
+
+      UART is the proven 1 Mbaud link (~98 kB/s). SPI (docs/spi-transport.md)
+      is the high-rate option: this side is the SPI master, the nRF the slave,
+      and the reverse direction of every transfer carries the back-channel
+      (camera command lines). Build the SPI variant with
+      scripts/build_esp32_spi.sh (sdkconfig.spi.defaults).
+
+config DECTCAM_TRANSPORT_UART
+    bool "UART (1 Mbaud, optional CTS/RTS)"
+config DECTCAM_TRANSPORT_SPI
+    bool "SPI master (2048 B blocks, RDY handshake)"
+endchoice
+
+config DECTCAM_SPI_SCLK_GPIO
+    int "SPI SCLK GPIO (to nRF SCK)"
+    default 47
+    depends on DECTCAM_TRANSPORT_SPI
+    help
+      Routed through the GPIO matrix (SPI2 / FSPI); any free, boot-safe pin
+      works. GPIO47 is the pin the UART variant uses for RTS. 1 kohm in series.
+
+config DECTCAM_SPI_MOSI_GPIO
+    int "SPI MOSI GPIO (to nRF SPIS MOSI)"
+    default 42
+    depends on DECTCAM_TRANSPORT_SPI
+    help
+      Same pad as the UART TX wire. 1 kohm in series.
+
+config DECTCAM_SPI_MISO_GPIO
+    int "SPI MISO GPIO (from nRF SPIS MISO)"
+    default 21
+    depends on DECTCAM_TRANSPORT_SPI
+    help
+      Same pad as the UART RX wire.
+
+config DECTCAM_SPI_CS_GPIO
+    int "SPI chip select GPIO (to nRF SPIS CSN)"
+    default 1
+    depends on DECTCAM_TRANSPORT_SPI
+    help
+      Hardware CS, driven by the SPI peripheral, low for the whole 2048 B
+      block. The only new wire compared with the UART link. GPIO1 makes the
+      breadboard span 18 rows (docs/spi-transport.md 2.4); GPIO2 is the
+      alternative but carries the on-board LED. 1 kohm in series.
+
+config DECTCAM_SPI_RDY_GPIO
+    int "RDY GPIO (from nRF RDY)"
+    default 41
+    depends on DECTCAM_TRANSPORT_SPI
+    help
+      Input with internal pull-down, rising-edge interrupt. High means "a
+      transfer buffer is armed on the slave; clock a block now". Same pad as
+      the UART CTS wire.
+
+config DECTCAM_SPI_HZ
+    int "SPI clock (Hz)"
+    default 4000000
+    range 100000 20000000
+    depends on DECTCAM_TRANSPORT_SPI
+    help
+      Start at 4 MHz, go to 8 MHz after a clean soak (the nRF9131 SPIS tops
+      out at 8 MHz, to be verified against its product specification).
+
+config DECTCAM_SPI_TX_RING
+    int "Outgoing stream ring (bytes)"
+    default 8192
+    range 4096 65536
+    depends on DECTCAM_TRANSPORT_SPI
+    help
+      Bytes between the rate-capped sender task and the SPI master task. The
+      sender blocks when it is full, which backs up into the packet queue and
+      finally makes the capture side drop the rest of a frame (as with a
+      stalled UART). Keep it small: it is latency at the link rate.
+
+config DECTCAM_SPI_RDY_TIMEOUT_MS
+    int "RDY timeout (ms)"
+    default 1000
+    depends on DECTCAM_TRANSPORT_SPI
+    help
+      The slave emits an idle block every few ms, so RDY staying low this
+      long means the slave is absent or stuck; it is counted in `stats`.
 
 config DECTCAM_UART_NUM
     int "UART port number"

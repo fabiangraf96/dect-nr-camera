@@ -1,5 +1,5 @@
 /*
- * link.c - framed UART link to the nRF9151 transmitter.
+ * link.c - framed link (UART, or SPI master) to the nRF9151 transmitter.
  *
  * SPDX-License-Identifier: GPL-3.0-only
  *
@@ -24,7 +24,11 @@
 
 static const char *TAG = "link";
 
+#if CONFIG_DECTCAM_TRANSPORT_SPI
 #if CONFIG_DECTCAM_BENCH_UART0
+#error "CONFIG_DECTCAM_BENCH_UART0 needs the UART transport"
+#endif
+#elif CONFIG_DECTCAM_BENCH_UART0
 /*
  * Bench mode: send the stream out of UART0 (the USB console port) so the whole
  * camera -> JPEG -> fragment -> protocol path can be validated with no jumper
@@ -81,8 +85,405 @@ struct tx_item {
 static QueueHandle_t s_txq;
 static void link_tx_task(void *arg);
 
+#if CONFIG_DECTCAM_TRANSPORT_SPI
+/*
+ * SPI master transport (docs/spi-transport.md).
+ *
+ * The packet layer above is unchanged: link_send_frame()/write_pkt() queue
+ * whole packets, link_tx_task() rate-caps them, but instead of a UART driver
+ * ring the bytes go into a byte ring that link_spi_task() drains into fixed
+ * 2048-byte blocks (8-byte header with CRC-8 + up to 2040 stream bytes, split
+ * anywhere, including mid-packet). The reverse direction of every transfer
+ * carries the nRF's camera command lines, which are queued into a small ring
+ * and parsed by link_poll_command() exactly like the UART back-channel.
+ *
+ * The slave raises RDY when a transfer buffer is armed; that line is also the
+ * flow control: with the slave's ring full it simply does not arm, RDY stays
+ * low, this ring fills, and the capture side drops the rest of the frame after
+ * TX_SPACE_TIMEOUT_MS as it does for a stalled UART.
+ */
+#include <stdatomic.h>
+
+#include "driver/spi_master.h"
+#include "esp_heap_caps.h"
+#include "esp_rom_sys.h"
+#include "esp_timer.h"
+#include "spi_block.h"
+
+#define SPI_BLOCK 2048
+#define SPI_MAX_PAYLOAD (SPI_BLOCK - SPI_BLK_HDR)
+#define SPI_RING_SZ (CONFIG_DECTCAM_SPI_TX_RING)
+#define SPI_CMD_RING_SZ 512
+
+_Static_assert((SPI_RING_SZ & (SPI_RING_SZ - 1)) == 0,
+	       "CONFIG_DECTCAM_SPI_TX_RING must be a power of two");
+_Static_assert(SPI_RING_SZ >= 2 * SPI_BLOCK, "CONFIG_DECTCAM_SPI_TX_RING below two blocks");
+
+/* Single-producer single-consumer byte rings with free-running counters. */
+static uint8_t s_ring[SPI_RING_SZ];
+static atomic_uint s_ring_w, s_ring_r;
+static uint8_t s_cmd_ring[SPI_CMD_RING_SZ];
+static atomic_uint s_cmd_w, s_cmd_r;
+static atomic_bool s_cmd_flush; /* back-channel stream was discontinuous */
+
+static TaskHandle_t s_spi_task;
+static TaskHandle_t s_tx_task;
+static spi_device_handle_t s_dev;
+static uint8_t *s_txblk, *s_rxblk; /* DMA-capable, internal RAM */
+static struct link_spi_stats s_spi_stats;
+
+/* Producer side (link_tx_task). Blocks while the ring is full. */
+static void ring_write(const uint8_t *p, size_t n)
+{
+	while (n > 0) {
+		const unsigned w = atomic_load_explicit(&s_ring_w, memory_order_relaxed);
+		const unsigned r = atomic_load_explicit(&s_ring_r, memory_order_acquire);
+		size_t room = SPI_RING_SZ - (size_t)(w - r);
+
+		if (room == 0) {
+			s_spi_stats.ring_full_waits++;
+			ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(5));
+			continue;
+		}
+		if (room > n) {
+			room = n;
+		}
+		for (size_t i = 0; i < room; i++) {
+			s_ring[(w + i) & (SPI_RING_SZ - 1)] = p[i];
+		}
+		atomic_store_explicit(&s_ring_w, w + (unsigned)room, memory_order_release);
+		p += room;
+		n -= room;
+	}
+}
+
+/* Consumer side (link_spi_task). */
+static size_t ring_read(uint8_t *dst, size_t max)
+{
+	const unsigned r = atomic_load_explicit(&s_ring_r, memory_order_relaxed);
+	const unsigned w = atomic_load_explicit(&s_ring_w, memory_order_acquire);
+	size_t n = (size_t)(w - r);
+
+	if (n > max) {
+		n = max;
+	}
+	for (size_t i = 0; i < n; i++) {
+		dst[i] = s_ring[(r + i) & (SPI_RING_SZ - 1)];
+	}
+	if (n > 0) {
+		atomic_store_explicit(&s_ring_r, r + (unsigned)n, memory_order_release);
+		if (s_tx_task != NULL) {
+			xTaskNotifyGive(s_tx_task);
+		}
+	}
+	return n;
+}
+
+static void cmd_push(uint8_t c)
+{
+	const unsigned w = atomic_load_explicit(&s_cmd_w, memory_order_relaxed);
+	const unsigned r = atomic_load_explicit(&s_cmd_r, memory_order_acquire);
+
+	if (w - r >= SPI_CMD_RING_SZ) {
+		s_spi_stats.cmd_overflow++;
+		return;
+	}
+	s_cmd_ring[w & (SPI_CMD_RING_SZ - 1)] = c;
+	atomic_store_explicit(&s_cmd_w, w + 1, memory_order_release);
+}
+
+static bool cmd_pop(uint8_t *c)
+{
+	const unsigned r = atomic_load_explicit(&s_cmd_r, memory_order_relaxed);
+	const unsigned w = atomic_load_explicit(&s_cmd_w, memory_order_acquire);
+
+	if (w == r) {
+		return false;
+	}
+	*c = s_cmd_ring[r & (SPI_CMD_RING_SZ - 1)];
+	atomic_store_explicit(&s_cmd_r, r + 1, memory_order_release);
+	return true;
+}
+
+static void IRAM_ATTR rdy_isr(void *arg)
+{
+	BaseType_t woken = pdFALSE;
+
+	(void)arg;
+	if (s_spi_task != NULL) {
+		vTaskNotifyGiveFromISR(s_spi_task, &woken);
+	}
+	if (woken == pdTRUE) {
+		portYIELD_FROM_ISR(woken);
+	}
+}
+
+/*
+ * Wait for RDY to reach `level`. Level first, notification only to sleep: an
+ * edge that fired before the call is never missed, and a stale notification
+ * just causes one extra look at the pin.
+ */
+static bool rdy_wait(int level, uint32_t timeout_ms)
+{
+	const int64_t deadline = esp_timer_get_time() + (int64_t)timeout_ms * 1000;
+
+	while (gpio_get_level(CONFIG_DECTCAM_SPI_RDY_GPIO) != level) {
+		const int64_t left = deadline - esp_timer_get_time();
+
+		if (left <= 0) {
+			return false;
+		}
+		if (level) {
+			ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS((left + 999) / 1000) + 1);
+		} else {
+			/* The slave drops RDY within ~10 us of CS rising. */
+			esp_rom_delay_us(5);
+		}
+	}
+	return true;
+}
+
+static void link_spi_task(void *arg)
+{
+	uint16_t tx_seq = 0;
+	bool first = true;
+	bool pending = false; /* s_txblk payload not yet known to be taken by the slave */
+	size_t pend_len = 0;
+	bool have_rx = false;
+	uint16_t rx_seq = 0;
+	bool rx_seen_first = false;
+	bool sent_valid = false; /* a data block's ack is still expected */
+	uint16_t sent_seq = 0;
+	int64_t last_rdy_us = esp_timer_get_time();
+
+	(void)arg;
+	for (;;) {
+		if (!rdy_wait(1, 100)) {
+			const int64_t now = esp_timer_get_time();
+
+			if (now - last_rdy_us >= (int64_t)CONFIG_DECTCAM_SPI_RDY_TIMEOUT_MS * 1000) {
+				s_spi_stats.rdy_timeouts++;
+				last_rdy_us = now;
+			}
+			continue;
+		}
+		last_rdy_us = esp_timer_get_time();
+
+		if (!pending) {
+			pend_len = ring_read(s_txblk + SPI_BLK_HDR, SPI_MAX_PAYLOAD);
+		}
+		memset(s_txblk + SPI_BLK_HDR + pend_len, 0, SPI_MAX_PAYLOAD - pend_len);
+
+		const struct spi_blk_hdr th = {
+			.flags = (uint8_t)((first ? SPI_BLK_F_FIRST : 0u) |
+					   (pend_len == 0 ? SPI_BLK_F_IDLE : 0u)),
+			.seq = tx_seq,
+			.len = (uint16_t)pend_len,
+			.ack = have_rx ? (uint8_t)(rx_seq & 0xffu) : 0,
+		};
+
+		spi_blk_pack_hdr(s_txblk, &th);
+
+		spi_transaction_t t = {
+			.length = SPI_BLOCK * 8,
+			.tx_buffer = s_txblk,
+			.rx_buffer = s_rxblk,
+		};
+
+		if (spi_device_transmit(s_dev, &t) != ESP_OK) {
+			s_spi_stats.xfer_errors++;
+			vTaskDelay(1);
+			continue;
+		}
+		s_spi_stats.blocks++;
+
+		struct spi_blk_hdr h;
+
+		if (s_rxblk[0] != SPI_BLK_MAGIC) {
+			/*
+			 * Nothing armed (0x00) or an undriven line (0xFF): the
+			 * slave did not take our block. Keep the payload and
+			 * send it again under the same seq.
+			 */
+			s_spi_stats.blk_none++;
+			if (pend_len > 0) {
+				pending = true;
+				s_spi_stats.tx_retries++;
+			}
+			goto settle;
+		}
+
+		/* The slave clocked our block in, whatever its own header looks like. */
+		pending = false;
+		first = false;
+		if (pend_len > 0) {
+			s_spi_stats.tx_blocks++;
+			s_spi_stats.tx_bytes += (uint32_t)pend_len;
+		}
+
+		if (!spi_blk_parse_hdr(s_rxblk, SPI_BLOCK, SPI_BLOCK, &h)) {
+			/* Lost bytes; the next valid block's seq shows the gap. */
+			s_spi_stats.blk_bad++;
+		} else {
+			if (sent_valid && h.ack != (uint8_t)(sent_seq & 0xffu)) {
+				s_spi_stats.ack_mismatch++;
+			}
+
+			bool reset = false;
+
+			if ((h.flags & SPI_BLK_F_FIRST) != 0) {
+				if (rx_seen_first || have_rx) {
+					s_spi_stats.slave_restarts++;
+				}
+				rx_seen_first = true;
+				reset = true;
+			} else if (have_rx && h.seq != (uint16_t)(rx_seq + 1u)) {
+				s_spi_stats.blk_gap++;
+				reset = true;
+			} else if (!have_rx) {
+				reset = true;
+			}
+			if ((h.flags & SPI_BLK_F_DROPPED) != 0) {
+				reset = true;
+			}
+			if ((h.flags & SPI_BLK_F_BUSY) != 0) {
+				s_spi_stats.busy_flags++;
+			}
+			if (reset) {
+				atomic_store(&s_cmd_flush, true);
+			}
+			have_rx = true;
+			rx_seq = h.seq;
+			s_spi_stats.blk_ok++;
+			if (h.len == 0) {
+				s_spi_stats.blk_idle++;
+			}
+			for (size_t i = 0; i < h.len; i++) {
+				cmd_push(s_rxblk[SPI_BLK_HDR + i]);
+			}
+		}
+
+		sent_valid = pend_len > 0;
+		sent_seq = tx_seq;
+		tx_seq++;
+settle:
+		/*
+		 * RDY must fall (the slave has seen CS rise) before the next rise
+		 * means anything; otherwise the stale high level would clock an
+		 * unarmed slave.
+		 */
+		if (!rdy_wait(0, 2)) {
+			s_spi_stats.rdy_stuck++;
+		}
+	}
+}
+
+void link_spi_get_stats(struct link_spi_stats *out)
+{
+	if (out != NULL) {
+		*out = s_spi_stats;
+	}
+}
+
+static esp_err_t link_spi_setup(void)
+{
+	s_txblk = heap_caps_calloc(1, SPI_BLOCK, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+	s_rxblk = heap_caps_calloc(1, SPI_BLOCK, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+	if (s_txblk == NULL || s_rxblk == NULL) {
+		return ESP_ERR_NO_MEM;
+	}
+
+	const spi_bus_config_t bus = {
+		.mosi_io_num = CONFIG_DECTCAM_SPI_MOSI_GPIO,
+		.miso_io_num = CONFIG_DECTCAM_SPI_MISO_GPIO,
+		.sclk_io_num = CONFIG_DECTCAM_SPI_SCLK_GPIO,
+		.quadwp_io_num = -1,
+		.quadhd_io_num = -1,
+		.max_transfer_sz = SPI_BLOCK,
+	};
+	esp_err_t e = spi_bus_initialize(SPI2_HOST, &bus, SPI_DMA_CH_AUTO);
+
+	if (e != ESP_OK) {
+		return e;
+	}
+
+	const spi_device_interface_config_t dev = {
+		.mode = 0,
+		.clock_speed_hz = CONFIG_DECTCAM_SPI_HZ,
+		.spics_io_num = CONFIG_DECTCAM_SPI_CS_GPIO, /* hardware CS, low for the whole block */
+		.queue_size = 1,
+	};
+
+	e = spi_bus_add_device(SPI2_HOST, &dev, &s_dev);
+	if (e != ESP_OK) {
+		return e;
+	}
+
+	if (xTaskCreate(link_spi_task, "link_spi", 4096, NULL, 7, &s_spi_task) != pdPASS) {
+		return ESP_ERR_NO_MEM;
+	}
+
+	const gpio_config_t rdy = {
+		.pin_bit_mask = 1ULL << CONFIG_DECTCAM_SPI_RDY_GPIO,
+		.mode = GPIO_MODE_INPUT,
+		.pull_up_en = GPIO_PULLUP_DISABLE,
+		.pull_down_en = GPIO_PULLDOWN_ENABLE,
+		.intr_type = GPIO_INTR_POSEDGE,
+	};
+
+	e = gpio_config(&rdy);
+	if (e != ESP_OK) {
+		return e;
+	}
+	e = gpio_install_isr_service(0);
+	if (e != ESP_OK && e != ESP_ERR_INVALID_STATE) { /* already installed elsewhere */
+		return e;
+	}
+	e = gpio_isr_handler_add(CONFIG_DECTCAM_SPI_RDY_GPIO, rdy_isr, NULL);
+	if (e != ESP_OK) {
+		return e;
+	}
+
+	ESP_LOGI(TAG, "spi master up: sclk=gpio%d mosi=gpio%d miso=gpio%d cs=gpio%d rdy=gpio%d "
+		      "%d Hz, %d B blocks, %d B fragments",
+		 CONFIG_DECTCAM_SPI_SCLK_GPIO, CONFIG_DECTCAM_SPI_MOSI_GPIO,
+		 CONFIG_DECTCAM_SPI_MISO_GPIO, CONFIG_DECTCAM_SPI_CS_GPIO,
+		 CONFIG_DECTCAM_SPI_RDY_GPIO, CONFIG_DECTCAM_SPI_HZ, SPI_BLOCK, FRAG_PAYLOAD);
+	return ESP_OK;
+}
+
+/* Called from link_tx_task: where tx_write() blocks on ring space. */
+static void tx_write(const uint8_t *data, size_t len)
+{
+	ring_write(data, len);
+}
+
+static bool link_rx_getc(uint8_t *c)
+{
+	return cmd_pop(c);
+}
+#else
+static void tx_write(const uint8_t *data, size_t len)
+{
+	uart_write_bytes(UART_PORT, (const char *)data, len);
+}
+
+static bool link_rx_getc(uint8_t *c)
+{
+	return uart_read_bytes(UART_PORT, c, 1, 0) == 1;
+}
+#endif /* CONFIG_DECTCAM_TRANSPORT_SPI */
+
+
 esp_err_t link_init(void)
 {
+#if CONFIG_DECTCAM_TRANSPORT_SPI
+	const esp_err_t spi_err = link_spi_setup();
+
+	if (spi_err != ESP_OK) {
+		return spi_err;
+	}
+#else
 	uart_config_t cfg = {
 		.baud_rate = UART_BAUD,
 		.data_bits = UART_DATA_8_BITS,
@@ -141,13 +542,17 @@ esp_err_t link_init(void)
 		ESP_ERROR_CHECK(uart_driver_install(UART_PORT, 256, TX_RING_SZ, 0, NULL, 0));
 	}
 
+#endif /* !CONFIG_DECTCAM_TRANSPORT_SPI */
+
 	s_txq = xQueueCreate(TX_QUEUE_DEPTH, sizeof(struct tx_item));
 	if (s_txq == NULL ||
 	    xTaskCreate(link_tx_task, "link_tx", 3072, NULL, 6, NULL) != pdPASS) {
 		return ESP_ERR_NO_MEM;
 	}
 
-#if CONFIG_DECTCAM_BENCH_UART0
+#if CONFIG_DECTCAM_TRANSPORT_SPI
+	/* link_spi_setup() has logged the configuration. */
+#elif CONFIG_DECTCAM_BENCH_UART0
 	ESP_LOGW(TAG, "BENCH MODE: stream on uart0 @%d baud, console/log disabled",
 		 UART_BAUD);
 #else
@@ -223,6 +628,9 @@ static void link_tx_task(void *arg)
 	int64_t next_us = 0;
 
 	(void)arg;
+#if CONFIG_DECTCAM_TRANSPORT_SPI
+	s_tx_task = xTaskGetCurrentTaskHandle(); /* the SPI task wakes us when ring space frees up */
+#endif
 	for (;;) {
 		if (xQueueReceive(s_txq, &it, portMAX_DELAY) != pdTRUE) {
 			continue;
@@ -242,7 +650,7 @@ static void link_tx_task(void *arg)
 			}
 			next_us += (int64_t)it.len * 1000000 / rate;
 		}
-		uart_write_bytes(UART_PORT, (const char *)it.data, it.len);
+		tx_write(it.data, it.len);
 	}
 }
 
@@ -376,12 +784,20 @@ int link_poll_command(char *buf, size_t cap)
 
 	uint8_t c;
 
+#if CONFIG_DECTCAM_TRANSPORT_SPI
+	/* Back-channel stream was discontinuous (slave restart, lost block):
+	 * drop a half-received line rather than gluing it to the next one. */
+	if (atomic_exchange(&s_cmd_flush, false)) {
+		len = 0;
+	}
+#endif
+
 	/*
 	 * Drain whatever is waiting, one byte at a time with a zero timeout.
 	 * Commands are rare and tiny, so this costs nothing, and it keeps the
 	 * caller free of a second buffer.
 	 */
-	while (uart_read_bytes(UART_PORT, &c, 1, 0) == 1) {
+	while (link_rx_getc(&c)) {
 		if (c == '\r') {
 			continue;
 		}

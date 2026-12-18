@@ -1,0 +1,27 @@
+# Overlay: SPI master transport to the nRF transmitter (docs/spi-transport.md).
+#
+# Pins (ESP32-S3, SPI2/FSPI through the GPIO matrix), the same pads the UART
+# link uses plus one new wire for chip select:
+#   MOSI GPIO42 -> nRF P0.13   (1 kohm in series)
+#   MISO GPIO21 <- nRF P0.14
+#   RDY  GPIO41 <- nRF P0.15   (input, pull-down, rising-edge interrupt)
+#   SCLK GPIO47 -> nRF P0.16   (1 kohm in series)
+#   CS   GPIO1  -> nRF P0.18   (1 kohm in series)
+#   GND  <-> GND
+#
+# The nRF side must be built for SPI as well (nrf/tx -DFILE_SUFFIX=spi).
+#
+# Build:
+#   scripts/build_esp32_spi.sh
+# which is
+#   idf.py -B build_spi -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.spi.defaults" \
+#          -DSDKCONFIG=sdkconfig.spi_gen build
+CONFIG_DECTCAM_TRANSPORT_UART=n
+CONFIG_DECTCAM_TRANSPORT_SPI=y
+CONFIG_DECTCAM_SPI_HZ=4000000
+
+# The 80 kB/s cap protects the UART path (its receiver chain tops out near
+# 100 kB/s). Over SPI the radio is the limit (about 213 kB/s) and the nRF's RDY
+# handshake provides the back-pressure, so no cap. Adjust at run time with
+# `cam rate N`.
+CONFIG_DECTCAM_LINK_RATE_BPS=0

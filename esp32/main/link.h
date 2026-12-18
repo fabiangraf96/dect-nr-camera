@@ -1,5 +1,5 @@
 /*
- * link.h - framed UART link to the nRF9151 transmitter.
+ * link.h - framed link (UART or SPI master) to the nRF9151 transmitter.
  *
  * SPDX-License-Identifier: GPL-3.0-only
  */
@@ -54,6 +54,33 @@ struct link_stats {
 };
 
 void link_get_stats(struct link_stats *out);
+
+#include "sdkconfig.h"
+
+#if CONFIG_DECTCAM_TRANSPORT_SPI
+/* SPI block-layer counters (docs/spi-transport.md section 3/4), for `stats`. */
+struct link_spi_stats {
+	uint32_t blocks;         /* transfers completed */
+	uint32_t blk_ok;         /* valid blocks received */
+	uint32_t blk_idle;       /* ... of which len == 0 */
+	uint32_t blk_none;       /* slave not armed (0x00 / 0xFF): our block was not taken */
+	uint32_t blk_bad;        /* magic present, header CRC-8/len/flags invalid */
+	uint32_t blk_gap;        /* seq gaps: whole blocks lost */
+	uint32_t slave_restarts; /* FIRST seen again */
+	uint32_t busy_flags;
+	uint32_t tx_blocks;      /* data blocks taken by the slave */
+	uint32_t tx_bytes;
+	uint32_t tx_retries;     /* data blocks resent because the slave was not armed */
+	uint32_t ack_mismatch;
+	uint32_t rdy_timeouts;   /* RDY low for CONFIG_DECTCAM_SPI_RDY_TIMEOUT_MS */
+	uint32_t rdy_stuck;      /* RDY did not fall after CS rose */
+	uint32_t xfer_errors;
+	uint32_t ring_full_waits;
+	uint32_t cmd_overflow;   /* back-channel bytes dropped */
+};
+
+void link_spi_get_stats(struct link_spi_stats *out);
+#endif
 
 /* Cap the UART byte rate (bytes/s, 0 = unlimited). */
 void link_set_rate(uint32_t bytes_per_s);
