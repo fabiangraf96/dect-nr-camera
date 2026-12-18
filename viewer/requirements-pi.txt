@@ -1,0 +1,15 @@
+# Raspberry Pi only: the SPI link to the receiver (python web.py --spi ...).
+# Install on top of requirements.txt:
+#   pip install -r viewer/requirements.txt -r viewer/requirements-pi.txt
+#
+# Not needed for the serial (--port) or replay (--replay) modes, and not
+# installable on Windows -- hence a separate file.
+spidev>=3.6
+
+# GPIO edge events for the RDY line. SpiSource handles libgpiod 1.x (Debian
+# Bookworm) and 2.x (Trixie). The wheel is built against the system library:
+# if the install fails, `sudo apt install python3-dev gcc libgpiod-dev` first,
+# or skip this line and use the distribution package instead
+# (`sudo apt install python3-libgpiod`) in a venv created with
+# `python3 -m venv --system-site-packages .venv`.
+gpiod>=1.5

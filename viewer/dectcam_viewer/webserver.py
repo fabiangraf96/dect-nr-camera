@@ -34,7 +34,7 @@ from urllib.parse import urlparse
 from . import proto
 from .control import Controller
 from .reassembly import Reassembler
-from .source import FileSource, SerialSource
+from .source import FileSource, SerialSource, SpiSource
 
 WEB_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 STATIC_TYPES = {
@@ -194,7 +194,10 @@ class Hub:
                     self._watch(time.monotonic())
                 return
             self._last_byte_t = time.monotonic()
+            take_reset = getattr(self.source, "take_reset", None)
             with self.lock:
+                if take_reset is not None and take_reset():
+                    self.decoder.reset()  # discontinuity (SPI seq gap / FIRST)
                 now = time.monotonic()
                 if not self._byte_marks or now - self._byte_marks[-1][0] >= 0.1:
                     self._byte_marks.append((now, self.decoder.n_bytes))
@@ -370,6 +373,7 @@ class Hub:
                 "ctrl_result": self.ctrl.last_result,
                 "can_control": self.can_write,
                 "source": getattr(self.source, "port", ""),
+                "spi": (self.source.spi_stats() if hasattr(self.source, "spi_stats") else None),
                 "uptime_s": round(now - self._started, 1),
             }
 
@@ -574,6 +578,13 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="dectcam browser viewer")
     ap.add_argument("--port", default=None, help="receiver video serial port (default: auto-detect)")
     ap.add_argument("--baud", type=int, default=1_000_000)
+    ap.add_argument("--spi", metavar="DEV", default=None,
+                    help="read the receiver over SPI (Raspberry Pi), e.g. /dev/spidev0.0; "
+                         "instead of --port")
+    ap.add_argument("--rdy-gpio", type=int, default=25, metavar="BCM",
+                    help="BCM GPIO of the RDY line (default 25; -1 = no RDY wire, blind polling)")
+    ap.add_argument("--spi-hz", type=int, default=4_000_000, help="SCK in Hz (default 4000000)")
+    ap.add_argument("--gpiochip", default="/dev/gpiochip0")
     ap.add_argument("--http-port", type=int, default=8080)
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--replay", metavar="FILE", help="replay a capture in a loop; controls are inert")
@@ -585,6 +596,18 @@ def main(argv=None) -> int:
     if args.replay:
         source = FileSource(args.replay, rate_kBps=args.replay_rate)
         hub = Hub(source, write=None, loop_replay=True)
+    elif args.spi:
+        if args.port:
+            print("--spi and --port are mutually exclusive", file=sys.stderr)
+            return 2
+        try:
+            source = SpiSource(args.spi, args.rdy_gpio, args.spi_hz, args.gpiochip)
+        except (ImportError, OSError, ValueError) as e:
+            print(f"cannot open SPI source {args.spi}: {e!r}\n"
+                  "(needs: pip install -r viewer/requirements-pi.txt, SPI enabled, "
+                  "access to /dev/spidev* and /dev/gpiochip*)", file=sys.stderr)
+            return 2
+        hub = Hub(source, write=source.write)
     else:
         port = args.port
         if not port:

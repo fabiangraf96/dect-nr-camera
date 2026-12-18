@@ -345,6 +345,13 @@ class Decoder:
         self.n_resync = 0
         self.n_bytes = 0
 
+    def reset(self) -> None:
+        """Drop any half-assembled packet; resume at the next magic.
+
+        For transports that know the stream is discontinuous (SPI seq gap).
+        """
+        self._buf.clear()
+
     def feed(self, data: bytes) -> Iterator[Packet]:
         self.n_bytes += len(data)
         self._buf += data
