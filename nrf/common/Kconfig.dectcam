@@ -101,6 +101,73 @@ config DECTCAM_TX_POWER
 	  desk the receiver front end is heavily overdriven (RSSI around
 	  -18 dBm), which is not representative of real behaviour.
 
+comment "Host link transport"
+
+choice DECTCAM_TRANSPORT
+	prompt "Transport to the neighbouring host (ESP32 on TX, Pi/PC on RX)"
+	default DECTCAM_TRANSPORT_UART
+	help
+	  Only the byte transport below the packet layer changes; the packets
+	  (dectcam_proto.h) are identical. See docs/spi-transport.md.
+
+	  SPI needs the board overlay for SPIS instance 3, so it is selected
+	  with `-DFILE_SUFFIX=spi` on the west command line (that picks
+	  prj_spi.conf and boards/<board>_spi.overlay/.conf), not by flipping
+	  this symbol alone.
+
+config DECTCAM_TRANSPORT_UART
+	bool "UART (1 Mbaud, hardware flow control)"
+
+config DECTCAM_TRANSPORT_SPI
+	bool "SPI slave, 2 kB blocks + RDY line"
+	select SPI
+	select SPI_SLAVE
+	select SPI_ASYNC
+	select GPIO
+
+endchoice
+
+if DECTCAM_TRANSPORT_SPI
+
+config DECTCAM_SPI_BLOCK
+	int "SPI block size (bytes)"
+	default 2048
+	range 256 8191
+	help
+	  Every transfer is exactly this long (the SPIS EasyDMA limit is 8191).
+	  MUST match the master (esp32/main, viewer spiblock.py). The first 8
+	  bytes are the block header, so 2040 B are payload.
+
+config DECTCAM_SPI_IDLE_MS
+	int "Idle block interval (ms)"
+	default 5
+	help
+	  With nothing to send the slave still arms an (empty) block this
+	  often, so that master-to-slave traffic (control, camera commands) is
+	  delivered within this time plus one block.
+
+config DECTCAM_SPI_TX_RING_SIZE
+	int "Slave-to-master stream ring (bytes)"
+	default 1024
+	help
+	  Holds the stream bytes that wait for the master to clock them out.
+	  Whole packets are dropped when it is full (DROPPED flag set in the
+	  next block). The receiver raises this a lot; see rx/prj_spi.conf.
+
+config DECTCAM_SPI_THREAD_PRIO
+	int "Priority of the SPIS re-arm thread (negative = cooperative)"
+	default -2
+	help
+	  The thread only memcpy()s up to one block and re-arms the SPIS, but
+	  the gap between blocks is dead bus time, so it must not wait behind
+	  application threads.
+
+config DECTCAM_SPI_STACK_SIZE
+	int "SPIS thread stack size"
+	default 2048
+
+endif # DECTCAM_TRANSPORT_SPI
+
 comment "Diagnostics"
 
 config DECTCAM_STATS_INTERVAL_MS
