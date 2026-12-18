@@ -13,6 +13,7 @@
   <span id="conn" class="pill">connecting…</span>
   <span id="source" class="muted"></span>
   <span class="spacer"></span>
+  <span id="hdr_radio" class="muted"></span>
 </header>
 
 <main>
@@ -67,6 +68,33 @@
   </div>
 
   <aside>
+    <section class="card ctl">
+      <h2>Radio <small>adjustable on the running link</small></h2>
+
+      <div class="row">
+        <div class="rowhead">
+          <label for="power">TX power</label>
+          <span class="active" title="value reported by the transmitter">active: <b id="power_active">–</b></span>
+        </div>
+        <div class="slider"><input id="power" type="range" min="0" max="13" step="1" value="7"><output id="power_v">–</output></div>
+        <small class="muted">index 0…13, nominal dBm (the modem caps at its power class)</small>
+      </div>
+
+      <div class="row">
+        <div class="rowhead">
+          <label>MCS <small class="muted">(modulation &amp; coding)</small></label>
+          <span class="active">active: <b id="mcs_active">–</b></span>
+        </div>
+        <div id="mcs_seg" class="seg"></div>
+        <small class="muted">% = link capacity relative to MCS 4 (higher needs better SNR). Lower MCS = fewer kB/s but more robust (MCS 0 ≈ 49 kB/s measured); the camera's fragment size follows automatically, video resumes within a few seconds.</small>
+      </div>
+
+      <div class="buttons">
+        <button id="apply_radio" class="primary">Apply radio</button>
+      </div>
+      <small class="muted">These tune the <b>video data link</b> only. The control channel is fixed (MCS 0, max power), so commands always get through: if the video fails, turn power up / MCS down again.</small>
+    </section>
+
     <section class="card ctl">
       <h2>Camera <small>adjustable on the running stream</small></h2>
 

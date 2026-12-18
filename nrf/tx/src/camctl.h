@@ -30,6 +30,14 @@ int camctl_send_fps(uint8_t fps);
 /* 4..63, lower is better quality and larger frames. */
 int camctl_send_quality(uint8_t q);
 
+/*
+ * Fragment payload the camera must use (32..1024): follows the data MCS, so
+ * that one fragment fits one DECT transport block. Sent on every MCS change,
+ * when oversized packets are seen, and periodically (a lost line or an ESP32
+ * reboot must not leave the two ends disagreeing).
+ */
+int camctl_send_frag(uint16_t bytes);
+
 /* The resolution names, in wire order. NULL if the index is out of range. */
 const char *camctl_res_name(uint8_t index);
 

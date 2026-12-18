@@ -290,49 +290,52 @@ Both UART links replaced by SPI at 4 MHz; MCS4, fps 30. Details: docs/spi-transp
 Bottleneck is now the DECT radio (200-217 kB/s); the SPI legs and the Pi keep up (0 drops, 0 CRC errors).
 
 
-## Range configuration (MCS 0, 19 dBm, fixed at build time)
+## Runtime-adjustable data link (one build; MCS 0..4, power idx 0..13)
 
-For range tests the radio link is hard-wired for maximum robustness; no control
-command is needed in the field (boot defaults are the settings):
+There is no separate range build any more. One SPI build of TX, RX and ESP32 covers
+everything; the data link (video) is tuned from the viewer UI (Radio group: TX power
+slider idx 0..13, MCS 0..4, Apply), the control channel stays fixed at MCS 0 /
+4 subslots / idx 13 so commands always arrive (protocol.md, "Fragmentation").
 
-| | bench default | range |
-|---|---|---|
-| MCS / subslots | 4 / 8 (700 B TBS) | **0 / 16** (249 B TBS) |
-| fragment payload | 687 B | **236 B** (249 - 13 B overhead) |
-| TX power index (TX data and RX control bursts) | 4 | **13** (19 dBm) |
-| camera | VGA/QVGA | **HD 1280x720, q8, 2 fps target** |
+Boot defaults (bench-safe): data MCS 4 / 8 subslots / power idx 4, ESP32 VGA q6 5 fps,
+fragment 687 B, send-queue timeout 500 ms (all builds).
 
-Build (WSL, repo root; separate build dirs, the bench builds are untouched):
+Mechanism: `SET_MCS n` -> TX picks subslots per MCS (16/16/15/11/8), updates TBS and
+fragment payload (236/482/679/647/687 B) and sends `cam frag <bytes>` to the ESP32 over
+the SPIS back-channel (also at boot, every 5 s, and on oversized packets); the ESP32
+uses the new size for the next frame. The TX drops packets larger than the current TBS
+instead of sending them with a wrong length. The RX needed no change.
 
-    RANGE=1 SPI=1 scripts/build_nrf.sh tx     # nrf/build/tx-9131ek-spi-range
-    RANGE=1 SPI=1 scripts/build_nrf.sh rx     # nrf/build/rx-9131ek-spi-range
-    scripts/build_esp32_range.sh              # esp32/build_range
+Build / flash (WSL; serials TX 1051063544, RX 1051093599, ESP32 on COM17):
 
-which are `west build -b nrf9131ek/nrf9131/ns -d <dir> <tx|rx> -- -DFILE_SUFFIX=spi
--DEXTRA_CONF_FILE=prj_range.conf` (fragments `nrf/{tx,rx}/prj_range.conf`) and
-`idf.py -B build_range -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.spi.defaults;sdkconfig.range.defaults" -DSDKCONFIG=sdkconfig.range_gen build`.
-
-Flash (from Windows, serials TX 1051063544, RX 1051093599, ESP32 on COM17):
-
-    nrfutil device program --serial-number <snr> --firmware nrf/build/<tx|rx>-9131ek-spi-range/merged.hex ^
+    SPI=1 scripts/build_nrf.sh tx ; SPI=1 scripts/build_nrf.sh rx ; scripts/build_esp32_spi.sh
+    nrfutil device program --serial-number <snr> --firmware nrf/build/<tx|rx>-9131ek-spi/merged.hex ^
         --options chip_erase_mode=ERASE_RANGES_TOUCHED_BY_FIRMWARE,verify=VERIFY_READ,reset=RESET_SYSTEM
     # "application core access port is protected": run `nrfutil device recover --serial-number <snr>` first
     esptool --chip esp32s3 -p COM17 -b 460800 write_flash --flash_mode dio --flash_size 16MB --flash_freq 80m ^
-        0x0 bootloader.bin 0x8000 partition-table.bin 0x10000 dect_cam_esp32.bin   # from esp32/build_range
+        0x0 bootloader.bin 0x8000 partition-table.bin 0x10000 dect_cam_esp32.bin   # from esp32/build_spi
 
-The packet size must match on all three: TX and RX derive it from MCS +
-subslots (`dectcam_cfg.h`, build-asserted), the ESP32 uses
-`CONFIG_DECTCAM_FRAG_PAYLOAD=236`. The viewer limit (1024 B) is not affected.
+Bench verification through the Pi (`POST /api/control`, boards ~1 m apart, VGA q6 5 fps,
+`/api/status`, 0 CRC errors throughout). Every switch is acknowledged in about 1.1-1.3 s
+(control is independent of the data link); "resume" = time from the POST until two new
+frames have arrived:
 
-MCS 0 needs a longer ESP32 send-queue wait (`CONFIG_DECTCAM_TX_SPACE_TIMEOUT_MS=500`,
-default 50): one 2 kB SPI block is 43 ms of air time, and with 50 ms every frame
-was abandoned mid-way ("link stalled at fragment 103/114").
+| step | result | resume |
+|---|---|---|
+| power 13 (at MCS 4) | 5 fps, ~72-83 kB/s | 2.1 s |
+| MCS 4 -> 0 | 3.5-4.5 fps, 54 kB/s (MCS 0 link limit, ~49-54 kB/s) | 2.2 s |
+| MCS 0 -> 4 | 5 fps, 72-130 kB/s (backlog drains faster than the camera) | 2.2 s |
+| MCS 4 -> 2 | 5 fps, ~70-76 kB/s | 2.2 s |
+| MCS 2 -> 4 | 5 fps | 2.2 s |
+| MCS 0 -> 3 -> 1 -> 4 | 5 fps each | 2.2 s each |
+| power 13 -> 4 (MCS 4) | 5 fps, RSSI -25 -> -53 dBm | 2.1-2.3 s |
 
-Measured on the bench (boards ~1 m apart, so the 19 dBm receiver is overdriven,
-RSSI about -10 dBm; no CRC errors regardless): MCS 0 / 236 B fragments carry about
-195 packets/s = 46 kB/s of payload; HD q8 frames are ~28 kB (120 fragments), so
-**~1.6-1.8 fps, ~49 kB/s** on the Pi (`/api/status`: mcs 0, tx_power 13,
-pdc_crc_err 0, frames_lost not rising).
-### Control channel decoupled from the data link
+The camera only offers ~70-75 kB/s at VGA q6 5 fps, so MCS 1..4 all show ~5 fps; MCS 0
+(~50 kB/s capacity) is the one that visibly throttles the stream.
 
-Control (RX->TX CTRL bursts, TX->RX ACK and RADIO_CFG) now always runs at MCS 0 / 4 subslots / TX power idx 13, independent of the data MCS and power (bench build MCS4/8 subslots/idx 4, range build MCS0/16 subslots/idx 13). The viewer UI exposes only camera controls (resolution, quality, fps, presets) and read-only link health; the Radio group (power, MCS, carrier) and header radio readout were removed. Verification: see commit message / session notes.
+Caveat seen in the first run after flashing: at power 13 the RSSI was about -10 dBm
+(receiver overdriven) and MCS 4 and MCS 2 delivered no frames (MCS 0 worked); about two
+minutes in the received level dropped to -25 dBm and all MCS worked at power 13. With
+the boards this close, use a low power index (default 4); if the video fails, turn power
+down / MCS down again from the UI.
+

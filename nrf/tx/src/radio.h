@@ -8,6 +8,7 @@
 #define DECTCAM_RADIO_H
 
 #include <stdint.h>
+#include <stdbool.h>
 #include <stddef.h>
 
 /* Bring up the modem, the DECT PHY, and activate the radio. Blocking. */
@@ -69,7 +70,10 @@ void radio_get_cfg(struct radio_cfg *out);
  * or the resulting transport block could not carry the fragments in use.
  */
 int radio_set_tx_power(uint8_t idx);
-int radio_set_mcs(uint8_t mcs);
+int radio_set_mcs(uint8_t mcs);   /* data link; also sets subslots and fragment size */
+
+/* True once after the data MCS (hence the fragment size) changed or at boot. */
+bool radio_take_frag_dirty(void);
 int radio_set_carrier(uint16_t carrier);
 
 struct radio_stats {

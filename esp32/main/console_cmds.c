@@ -113,6 +113,18 @@ static int cmd_cam(int argc, char **argv)
 		return 0;
 	}
 
+	if (strcmp(sub, "frag") == 0) {
+		/* Sent by the nRF transmitter whenever the data MCS changes. Quiet on
+		 * success: it is repeated every few seconds. */
+		const int n = atoi(argv[2]);
+
+		if (n < 0 || n > 65535 || link_set_frag_payload((uint16_t)n) != 0) {
+			printf("error: frag must be 32..%u\n", (unsigned)CONFIG_DECTCAM_FRAG_PAYLOAD);
+			return 1;
+		}
+		return 0;
+	}
+
 	if (strcmp(sub, "stale") == 0) {
 		dcam_set_stale_ms((uint32_t)atoi(argv[2]));
 		printf("stale-frame drop threshold now %lu ms (0 = off)\n",

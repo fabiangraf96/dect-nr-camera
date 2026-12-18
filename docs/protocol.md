@@ -241,24 +241,45 @@ DECTCAM_MAX_PAYLOAD = TBS(mcs, subslots) − DECTCAM_HDR_LEN − DECTCAM_CRC_LEN
 
 For the default MCS 4 / 8 subslots (TBS = 700 B) that is **687 bytes**.
 
-**MCS 0–3 are not usable with 8-subslot packets.** The 687 B payload (700 B TBS)
-only fits the MCS 4 transport block; at MCS 0–3 the same 8 subslots carry fewer
-bytes, so the TX rejects `SET_MCS 0..3` with `rejected: value out of range`.
-Supporting them would need more subslots per packet (and a smaller fragment
-payload). The viewer UI therefore shows MCS 0–3 greyed out; the opcode range
-0–4 is kept in the protocol.
+**The data link is adjustable at run time (MCS 0..4, power idx 0..13).** One
+firmware build covers everything. `SET_MCS n` makes the TX pick the longest
+legal packet for that MCS and the matching fragment size:
+
+| MCS | subslots | TBS | fragment payload | measured capacity |
+|---|---|---|---|---|
+| 0 | 16 | 249 B | 236 B | ~46-49 kB/s (~18 %) |
+| 1 | 16 | 495 B | 482 B | ~35 % |
+| 2 | 15 | 692 B | 679 B | ~53 % |
+| 3 | 11 | 660 B | 647 B | ~70 % |
+| 4 (boot default) | 8 | 700 B | 687 B | 100 % (~200 kB/s) |
+
+Boot defaults: data MCS 4 / 8 subslots / power idx 4 (bench-safe). The receiver
+needs no change: the PHY header carries MCS and length, and the RX forwards
+whatever PDC it decodes. The TX announces the live values in `RADIO_CFG`.
+
+The camera's fragment size has to follow the MCS, so the TX sends
+`cam frag <bytes>` over the existing back-channel (SPIS MISO / UART back) to the
+ESP32: immediately after a `SET_MCS`, at boot, every 5 s as a safety net, and
+(at most twice a second) whenever it sees an oversized packet. The ESP32 keeps
+`CONFIG_DECTCAM_FRAG_PAYLOAD` (687) as the maximum and boot default and applies
+the new size to the next frame (`link_set_frag_payload()`; `cam frag N` on its
+console, N = 32..687). A packet larger than the current transport block (still in
+flight from before an MCS change) is **dropped by the TX, never sent with a wrong
+length**; the frame in progress is lost and the next one is fragmented at the new
+size, so video resumes within a few seconds (measured, see `results.md`). The
+ESP32 send-queue timeout is 500 ms for all MCS (one 2 kB SPI block is 43 ms of air
+time at MCS 0).
 
 **The control channel has its own fixed PHY parameters.** RX->TX `CTRL` bursts,
 TX->RX `ACK` telegrams and `RADIO_CFG` announcements are always sent at
 **MCS 0, 4 subslots (50 B TBS), TX power idx 13 (19 dBm)**
 (`DECTCAM_CTRL_*` in `nrf/common/dectcam_cfg.h`), independent of the data link's
-MCS / subslots / power and of any `SET_MCS` / `SET_TX_POWER` command. Control
-packets are tiny (13 B overhead + 6 B CTRL or 8 B RADIO_CFG), so they fit. The
-receivers need no special handling: the PHY header carries MCS and length, and
-the telegram decoder does not assume the data packet size. `SET_TX_POWER`,
-`SET_MCS` and `SET_CARRIER` remain in the protocol and API (they affect only
-the data link) but the viewer UI no longer exposes them; the UI controls only
-the picture (resolution, JPEG quality, fps) and shows link health read-only.
+MCS / subslots / power and of any `SET_MCS` / `SET_TX_POWER` command (those
+affect only the data link). Commands therefore always get through, even when
+the data link has been tuned so far that video fails; the operator simply turns
+the parameters back. The viewer UI exposes TX power (idx 0..13), MCS 0..4 and
+the camera controls; the carrier is not exposed in the UI (`SET_CARRIER` remains
+in the protocol and API).
 
 The TX firmware asserts at build time that the configured MCS and subslot
 combination is legal (see the TBS table in `architecture.md`; many

@@ -72,6 +72,13 @@ _Static_assert(FRAG_PAYLOAD <= DECTCAM_MAX_PAYLOAD,
 	       "CONFIG_DECTCAM_FRAG_PAYLOAD exceeds DECTCAM_MAX_PAYLOAD");
 
 static uint8_t s_pkt[FRAG_PAYLOAD + DECTCAM_OVERHEAD];
+
+/*
+ * Fragment payload in use. FRAG_PAYLOAD (Kconfig) is the maximum and sizes the
+ * buffers; the nRF transmitter lowers/raises this at run time to follow the
+ * data MCS (transport block minus protocol overhead): `cam frag <bytes>`.
+ */
+static volatile uint16_t s_frag_payload = FRAG_PAYLOAD;
 static struct link_stats s_stats;
 
 /* One queued packet; see the comment above write_pkt(). */
@@ -717,7 +724,7 @@ int link_send_frame(uint16_t frame_id, const uint8_t *jpeg, size_t len)
 		return -1;
 	}
 
-	const uint16_t frag_payload = FRAG_PAYLOAD;
+	const uint16_t frag_payload = s_frag_payload;
 	const size_t nfrag_sz = (len + frag_payload - 1) / frag_payload;
 
 	if (nfrag_sz == 0 || nfrag_sz > UINT16_MAX) {
@@ -778,7 +785,7 @@ esp_err_t link_send_meta(uint16_t width, uint16_t height, uint8_t quality, uint8
 		.height = height,
 		.jpeg_quality = quality,
 		.target_fps = fps,
-		.max_payload = FRAG_PAYLOAD,
+		.max_payload = s_frag_payload,
 	};
 	uint8_t body[DECTCAM_META_EXT_LEN];
 
@@ -864,5 +871,14 @@ void link_get_stats(struct link_stats *out)
 
 uint16_t link_frag_payload(void)
 {
-	return FRAG_PAYLOAD;
+	return s_frag_payload;
+}
+
+int link_set_frag_payload(uint16_t bytes)
+{
+	if (bytes < 32 || bytes > FRAG_PAYLOAD) {
+		return -1;
+	}
+	s_frag_payload = bytes;
+	return 0;
 }

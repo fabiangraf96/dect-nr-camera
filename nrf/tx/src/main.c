@@ -21,6 +21,7 @@
 #include "spis_link.h"
 #endif
 #include "ctrl.h"
+#include "camctl.h"
 #include "dectcam_cfg.h"
 
 LOG_MODULE_REGISTER(dectcam_tx, CONFIG_DECTCAM_LOG_LEVEL);
@@ -180,10 +181,49 @@ int main(void)
 			}
 		}
 
+		/*
+		 * Keep the camera's fragment size in step with the data MCS:
+		 * immediately when it changed, 3 s after boot (the ESP32 may
+		 * still be starting), then every 5 s as a safety net.
+		 */
+		{
+			static int64_t next_frag_push = 3000;
+			const int64_t t = k_uptime_get();
+
+			if (radio_take_frag_dirty() || t >= next_frag_push) {
+				struct radio_cfg rc;
+
+				radio_get_cfg(&rc);
+				camctl_send_frag(rc.frag_payload);
+				next_frag_push = t + 5000;
+			}
+		}
+
 		int len = uart_in_get_packet(pkt_buf, sizeof(pkt_buf), 100);
 
 		if (len > 0) {
-			if (radio_tx(pkt_buf, len) == 0) {
+			struct radio_cfg rc;
+
+			radio_get_cfg(&rc);
+			if (len > (int)rc.tbs_bytes) {
+				/*
+				 * Left over from before an MCS change (or the camera has
+				 * not heard the new fragment size yet): never send it
+				 * with the wrong length. The camera is told again right
+				 * away, at most twice a second.
+				 */
+				static int64_t last_push;
+				static uint32_t oversize;
+				const int64_t t = k_uptime_get();
+
+				oversize++;
+				if (t - last_push >= 500) {
+					last_push = t;
+					camctl_send_frag(rc.frag_payload);
+					LOG_WRN("dropped oversized packet(s): %d B > %u B TBS (%u so far)",
+						len, rc.tbs_bytes, oversize);
+				}
+			} else if (radio_tx(pkt_buf, len) == 0) {
 				tx_since++;
 				bytes_since += len;
 				/*

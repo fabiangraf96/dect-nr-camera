@@ -86,8 +86,16 @@ void link_spi_get_stats(struct link_spi_stats *out);
 void link_set_rate(uint32_t bytes_per_s);
 uint32_t link_get_rate(void);
 
-/* Payload bytes per fragment, from Kconfig. */
+/* Payload bytes per fragment currently in use (runtime, see link_set_frag_payload). */
 uint16_t link_frag_payload(void);
+
+/*
+ * Set the fragment payload at run time: 32..CONFIG_DECTCAM_FRAG_PAYLOAD (the
+ * Kconfig value is the buffer size and the boot default). The nRF transmitter
+ * sends `cam frag <n>` over the back-channel whenever the data MCS changes.
+ * Takes effect with the next frame. Returns 0, or -1 if out of range.
+ */
+int link_set_frag_payload(uint16_t bytes);
 
 #ifdef __cplusplus
 }

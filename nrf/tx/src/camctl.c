@@ -112,6 +112,17 @@ int camctl_send_quality(uint8_t q)
 	return write_line(line);
 }
 
+int camctl_send_frag(uint16_t bytes)
+{
+	char line[32];
+
+	if (bytes < 32 || bytes > 1024) {
+		return -EINVAL;
+	}
+	snprintk(line, sizeof(line), "cam frag %u", bytes);
+	return write_line(line);
+}
+
 static int cmd_cam(const struct shell *sh, size_t argc, char **argv)
 {
 	char line[96];

@@ -338,11 +338,10 @@ void radio_get_cfg(struct radio_cfg *out)
 int radio_set_tx_power(uint8_t idx)
 {
 	/*
-	 * The header field is 4 bits. Which indices map to which dBm depends
-	 * on the band and the modem firmware, so the only check worth making
-	 * here is that it fits.
+	 * Data link only: the control channel stays at DECTCAM_CTRL_POWER.
+	 * Index 0..13 (13 = 19 dBm is the modem maximum).
 	 */
-	if (idx > 15) {
+	if (idx > 13) {
 		return -EINVAL;
 	}
 	s_cfg.tx_power = idx;
@@ -350,36 +349,52 @@ int radio_set_tx_power(uint8_t idx)
 	return 0;
 }
 
+/*
+ * Data-link subslots per MCS: the longest legal packet for each MCS, which
+ * gives the biggest transport block (and best efficiency) available at that
+ * MCS. TBS / fragment payload: MCS0 249/236, MCS1 495/482, MCS2 692/679
+ * (15 subslots), MCS3 660/647 (11), MCS4 700/687 (8).
+ */
+static const uint8_t k_mcs_subslots[DECTCAM_N_MCS] = { 16, 16, 15, 11, 8 };
+
+static volatile bool s_frag_dirty = true;
+
 int radio_set_mcs(uint8_t mcs)
 {
-	const int tbs = dectcam_tbs_bytes_subslots(mcs, s_cfg.subslots);
-
-	if (tbs < 0) {
-		LOG_WRN("MCS %u is not valid with %u subslots", mcs, s_cfg.subslots);
+	if (mcs >= DECTCAM_N_MCS) {
 		return -EINVAL;
 	}
+
+	const uint8_t subslots = k_mcs_subslots[mcs];
+	const int tbs = dectcam_tbs_bytes_subslots(mcs, subslots);
+
 	if (tbs <= (int)DECTCAM_OVERHEAD) {
 		return -EINVAL;
 	}
 
 	/*
-	 * Refuse a transport block that cannot carry the fragments the camera
-	 * is currently producing. Accepting it would leave every transmit
-	 * failing with -EINVAL and the link silently dead; the caller can lower
-	 * the fragment size first and try again.
+	 * MCS, packet length, block size and fragment payload move together.
+	 * The camera's fragment size has to follow (main.c pushes it to the
+	 * ESP32 over the back-channel); packets that are still too big in the
+	 * meantime are dropped by main.c, never sent with a wrong length.
 	 */
-	if (tbs < (int)(s_cfg.frag_payload + DECTCAM_OVERHEAD)) {
-		LOG_WRN("MCS %u gives a %d B block, too small for %u B fragments",
-			mcs, tbs, s_cfg.frag_payload);
-		return -EINVAL;
-	}
-
 	s_cfg.mcs = mcs;
+	s_cfg.subslots = subslots;
 	s_cfg.tbs_bytes = (uint16_t)tbs;
-	LOG_INF("MCS -> %u (%d B transport block)", mcs, tbs);
+	s_cfg.frag_payload = (uint16_t)(tbs - (int)DECTCAM_OVERHEAD);
+	s_frag_dirty = true;
+	LOG_INF("data MCS -> %u: %u subslots, %d B transport block, %u B fragments", mcs,
+		subslots, tbs, s_cfg.frag_payload);
 	return 0;
 }
 
+bool radio_take_frag_dirty(void)
+{
+	const bool d = s_frag_dirty;
+
+	s_frag_dirty = false;
+	return d;
+}
 int radio_set_carrier(uint16_t carrier)
 {
 	if (carrier == 0) {
