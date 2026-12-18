@@ -290,7 +290,12 @@ static void link_spi_task(void *arg)
 			.rx_buffer = s_rxblk,
 		};
 
-		if (spi_device_transmit(s_dev, &t) != ESP_OK) {
+		gpio_set_level(CONFIG_DECTCAM_SPI_CS_GPIO, 0);
+		esp_rom_delay_us(CONFIG_DECTCAM_SPI_CS_SETUP_US);
+		const esp_err_t xe = spi_device_transmit(s_dev, &t);
+
+		gpio_set_level(CONFIG_DECTCAM_SPI_CS_GPIO, 1);
+		if (xe != ESP_OK) {
 			s_spi_stats.xfer_errors++;
 			vTaskDelay(1);
 			continue;
@@ -410,9 +415,21 @@ static esp_err_t link_spi_setup(void)
 	const spi_device_interface_config_t dev = {
 		.mode = 0,
 		.clock_speed_hz = CONFIG_DECTCAM_SPI_HZ,
-		.spics_io_num = CONFIG_DECTCAM_SPI_CS_GPIO, /* hardware CS, low for the whole block */
+		.spics_io_num = -1, /* CS by software, see DECTCAM_SPI_CS_SETUP_US */
 		.queue_size = 1,
 	};
+
+	const gpio_config_t cs = {
+		.pin_bit_mask = 1ULL << CONFIG_DECTCAM_SPI_CS_GPIO,
+		.mode = GPIO_MODE_OUTPUT,
+	};
+
+	gpio_set_level(CONFIG_DECTCAM_SPI_CS_GPIO, 1);
+	e = gpio_config(&cs);
+	if (e != ESP_OK) {
+		return e;
+	}
+	gpio_set_level(CONFIG_DECTCAM_SPI_CS_GPIO, 1);
 
 	e = spi_bus_add_device(SPI2_HOST, &dev, &s_dev);
 	if (e != ESP_OK) {

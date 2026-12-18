@@ -159,6 +159,17 @@ config DECTCAM_SPI_HZ
       Start at 4 MHz, go to 8 MHz after a clean soak (the nRF9131 SPIS tops
       out at 8 MHz, to be verified against its product specification).
 
+config DECTCAM_SPI_CS_SETUP_US
+    int "Chip select to first clock (us)"
+    default 10
+    range 0 1000
+    depends on DECTCAM_TRANSPORT_SPI
+    help
+      Chip select is driven by software, with this delay before the first SCK
+      edge. The ESP32 hardware CS starts the clock almost immediately and the
+      nRF SPIS then loses the first bit of every block (everything arrives
+      shifted by one bit).
+
 config DECTCAM_SPI_TX_RING
     int "Outgoing stream ring (bytes)"
     default 8192
