@@ -571,3 +571,15 @@ accordingly (640x480 <-> 2048x1536 in the sweeps above). With the TX pattern bui
 ESP32 is not reachable and the acks time out as expected.
 
 Not done: web UI screenshots (skipped on request).
+
+### 12.1 Control "no answer" with the SPI chain: RX control power
+
+Symptom: `POST /api/control` timed out ("no answer", ~9 s) although video flowed. The
+Pi delivered the CTRL packet (`tx_blocks` +1, no retries/mismatch) and the RX console
+showed `no acknowledgement for opcode 1 after 3 bursts`, so the RX did transmit the
+bursts, but the TX never acted on them. Cause: the RX build transmits its control
+bursts with `CONFIG_DECTCAM_TX_POWER` = 13 (Kconfig default, maximum), which overloads
+the TX receiver with the boards a few metres apart. Fix: `nrf/rx/prj_spi.conf` sets
+`CONFIG_DECTCAM_TX_POWER=4` (same bench value as the TX). After flashing, power/fps/
+res/mcs commands are ACKed again (RTT 1.1-1.3 s) and visible in `/api/status`.
+For real range use raise it again (RX and TX power are independent settings).
