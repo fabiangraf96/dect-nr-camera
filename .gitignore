@@ -41,3 +41,6 @@ scripts/
 # The original project brief. Kept locally for reference; it is a personal
 # working document, not project documentation.
 docs/brief.md
+
+# Playwright MCP session logs
+.playwright-mcp/

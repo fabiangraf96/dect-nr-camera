@@ -2,10 +2,11 @@
 
 Live video from a camera module to a PC over a **DECT NR+** radio link built
 from a pair of Nordic nRF91 kits.
-The image below shows an example setup: nRF9131EK acting as **receiver** (left), ESP32-S3 camera connected to a nRF9131EK acting as **transmitter** (right).
+Browser UI during a range test (QXGA 2048×1536, MCS 0, +19 dBm): all radio and camera
+settings are adjustable at runtime and the active values are shown live.
 
 <p align="center">
-  <img src="docs/setup_transparent.png" alt="setup" width="350" />
+  <img src="docs/webui_range.png" alt="Browser UI with live image and settings" width="800" />
 </p>
 
 ```
