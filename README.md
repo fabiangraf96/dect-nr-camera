@@ -27,10 +27,10 @@ OV3660 ─ ESP32-S3 ══ SPI ══ nRF9131 EK (TX) ~~ DECT NR+ ~~ nRF9131 EK 
 - Raspberry Pi 3B (Raspberry Pi OS, SPI enabled, 2.5 A supply)
 - 6 × 1 kΩ resistors, jumper wires, common ground
 
-<img src="docs/setup.jpg" alt="Setup photo" width="400">
-
-
-*Setup: receiver (RX EK + Raspberry Pi 3B) left, transmitter (ESP32-S3 camera + TX EK, power bank) right.*
+<p align="center">
+  <img src="docs/setup.jpg" alt="Setup photo" width="400" /><br />
+  <em>Setup: receiver (RX EK + Raspberry Pi 3B) left, transmitter (ESP32-S3 camera + TX EK, power bank) right.</em>
+</p>
 
 ## Wiring
 
