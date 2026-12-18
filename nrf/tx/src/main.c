@@ -17,6 +17,9 @@
 
 #include "radio.h"
 #include "uart_in.h"
+#if CONFIG_DECTCAM_TRANSPORT_SPI
+#include "spis_link.h"
+#endif
 #include "ctrl.h"
 #include "dectcam_cfg.h"
 
@@ -217,6 +220,18 @@ int main(void)
 				tx_since / secs, bytes_since / secs / 1000.0, rs.tx_ok,
 				rs.tx_err, rs.tx_lbt_busy, us.packets, us.crc_err, us.resyncs,
 				us.overruns);
+#if CONFIG_DECTCAM_TRANSPORT_SPI
+			{
+				struct spis_link_stats ls;
+
+				spis_link_get_stats(&ls);
+				LOG_INF("spi blk ok %u bad %u gap %u first %u | tx blk %u idle %u "
+					"| busy %u armerr %u | ring peak %u wait max %u us",
+					ls.blk_ok, ls.blk_bad, ls.blk_gap, ls.blk_first, ls.blk_tx,
+					ls.idle_blocks, ls.busy_waits, ls.arm_err,
+					spis_link_take_peak(), spis_link_take_wait_max_us());
+			}
+#endif
 #endif
 			tx_since = 0;
 			bytes_since = 0;

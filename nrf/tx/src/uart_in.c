@@ -19,6 +19,7 @@
 
 #include "uart_in.h"
 #include "dectcam_proto.h"
+#include "pkt_stream.h"
 
 LOG_MODULE_DECLARE(dectcam_tx, CONFIG_DECTCAM_LOG_LEVEL);
 
@@ -47,6 +48,7 @@ RING_BUF_DECLARE(rx_ring, CONFIG_DECTCAM_TX_RING_SIZE);
 
 static K_SEM_DEFINE(data_sem, 0, 1);
 static struct uart_in_stats s_stats;
+static struct pkt_stream_stats s_pst;
 
 /*
  * Completion of an outgoing line.
@@ -133,75 +135,15 @@ int uart_in_init(void)
 	return 0;
 }
 
-/* Discard bytes up to, but not including, the next plausible magic. */
-static void resync(void)
-{
-	uint8_t b;
-
-	/* Drop one byte, then scan for 0xD2. */
-	ring_buf_get(&rx_ring, &b, 1);
-	s_stats.resyncs++;
-
-	while (ring_buf_size_get(&rx_ring) > 0) {
-		if (ring_buf_peek(&rx_ring, &b, 1) != 1) {
-			return;
-		}
-		if (b == DECTCAM_MAGIC0) {
-			return;
-		}
-		ring_buf_get(&rx_ring, &b, 1);
-	}
-}
-
 int uart_in_get_packet(uint8_t *out, size_t cap, int timeout_ms)
 {
 	const int64_t deadline = k_uptime_get() + timeout_ms;
 
 	for (;;) {
-		uint32_t avail = ring_buf_size_get(&rx_ring);
+		const int n = pkt_stream_get(&rx_ring, &s_pst, out, cap);
 
-		if (avail >= DECTCAM_HDR_LEN) {
-			uint8_t hdr[DECTCAM_HDR_LEN];
-
-			ring_buf_peek(&rx_ring, hdr, sizeof(hdr));
-
-			if (hdr[0] != DECTCAM_MAGIC0 || hdr[1] != DECTCAM_MAGIC1) {
-				resync();
-				continue;
-			}
-
-			const uint8_t version = hdr[DECTCAM_OFF_VERTYPE] >> 4;
-			const uint16_t plen = dectcam_get_u16(&hdr[DECTCAM_OFF_PAYLOAD_LEN]);
-
-			/*
-			 * Reject an implausible length before it is used to
-			 * size anything: a corrupted header must never be
-			 * trusted to skip the stream forward.
-			 */
-			if (version != DECTCAM_VERSION || plen > DECTCAM_MAX_PAYLOAD ||
-			    (size_t)plen + DECTCAM_OVERHEAD > cap) {
-				resync();
-				continue;
-			}
-
-			const size_t total = (size_t)plen + DECTCAM_OVERHEAD;
-
-			if (avail >= total) {
-				ring_buf_peek(&rx_ring, out, total);
-
-				struct dectcam_pkt pkt;
-				size_t consumed;
-
-				if (dectcam_decode(out, total, &pkt, &consumed) == DECTCAM_OK) {
-					/* NULL discards without copying again. */
-					ring_buf_get(&rx_ring, NULL, total);
-					s_stats.packets++;
-					return (int)total;
-				}
-				s_stats.crc_err++;
-				resync();
-				continue;
-			}
+		if (n > 0) {
+			return n;
 		}
 
 		const int64_t left = deadline - k_uptime_get();
@@ -256,5 +198,8 @@ void uart_in_get_stats(struct uart_in_stats *out)
 {
 	if (out) {
 		*out = s_stats;
+		out->packets = s_pst.packets;
+		out->crc_err = s_pst.crc_err;
+		out->resyncs = s_pst.resyncs;
 	}
 }

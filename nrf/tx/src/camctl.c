@@ -26,6 +26,9 @@
 
 #include "radio.h"
 #include "uart_in.h"
+#if CONFIG_DECTCAM_TRANSPORT_SPI
+#include "spis_link.h"
+#endif
 #include "camctl.h"
 
 LOG_MODULE_DECLARE(dectcam_tx, CONFIG_DECTCAM_LOG_LEVEL);
@@ -195,6 +198,23 @@ static int cmd_dectstat(const struct shell *sh, size_t argc, char **argv)
 	shell_print(sh, "  crc errors  : %u", us.crc_err);
 	shell_print(sh, "  resyncs     : %u", us.resyncs);
 	shell_print(sh, "  overruns    : %u", us.overruns);
+#if CONFIG_DECTCAM_TRANSPORT_SPI
+	{
+		struct spis_link_stats ls;
+
+		spis_link_get_stats(&ls);
+		shell_print(sh, "-- spi link --");
+		shell_print(sh, "  blk ok/bad  : %u / %u", ls.blk_ok, ls.blk_bad);
+		shell_print(sh, "  blk gap     : %u", ls.blk_gap);
+		shell_print(sh, "  blk first   : %u", ls.blk_first);
+		shell_print(sh, "  blk tx/idle : %u / %u", ls.blk_tx, ls.idle_blocks);
+		shell_print(sh, "  busy waits  : %u", ls.busy_waits);
+		shell_print(sh, "  arm errors  : %u", ls.arm_err);
+		shell_print(sh, "  line drops  : %u", ls.put_drop);
+		shell_print(sh, "  rx/tx bytes : %llu / %llu", (unsigned long long)ls.rx_bytes,
+			    (unsigned long long)ls.tx_bytes);
+	}
+#endif
 	shell_print(sh, "-- radio --");
 	shell_print(sh, "  tx ok       : %u", rs.tx_ok);
 	shell_print(sh, "  tx err      : %u", rs.tx_err);
