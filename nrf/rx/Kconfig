@@ -37,6 +37,31 @@ config DECTCAM_RX_STATS_PACKETS
 	  Emit a STATS packet about once a second carrying RSSI, SNR and PDC
 	  counters, so the viewer HUD can show link quality.
 
+config DECTCAM_RX_SPI_TESTGEN
+	bool "SPI test generator: synthetic packets besides the radio"
+	depends on DECTCAM_TRANSPORT_SPI
+	help
+	  Feeds valid FRAME_META + JPEG_FRAG packets (counting pattern, SOI/EOI
+	  markers) into the same ring the radio fills, at a fixed byte rate, so
+	  the SPI path to the Pi can be measured up to the radio's 213 kB/s
+	  without any radio traffic. STATS packets and the CTRL back-channel
+	  work as usual; real received packets are still forwarded too.
+
+config DECTCAM_RX_SPI_TESTGEN_KBPS
+	int "Test generator rate (kB/s of stream bytes, headers included)"
+	default 200
+	range 1 900
+	depends on DECTCAM_RX_SPI_TESTGEN
+
+config DECTCAM_RX_SPI_TESTGEN_FRAME_BYTES
+	int "Test generator frame size (JPEG payload bytes per frame)"
+	default 24000
+	range 1 60000
+	depends on DECTCAM_RX_SPI_TESTGEN
+	help
+	  Frames are one FRAME_META followed by ceil(size / fragment payload)
+	  JPEG_FRAG packets. The frame rate follows from rate / size.
+
 endmenu
 
 menu "Zephyr Kernel"

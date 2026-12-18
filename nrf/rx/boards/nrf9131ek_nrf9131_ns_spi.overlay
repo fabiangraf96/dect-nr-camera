@@ -1,0 +1,105 @@
+/*
+ * Receiver on the nRF9131 EK (PCA10165), SPI transport (-DFILE_SUFFIX=spi).
+ *
+ * The host link is the SPIS on instance 3 (the only free instance: 1 = TF-M,
+ * 2 = PMIC i2c), wired to the Raspberry Pi 3B's SPI0 master. Same pins as the
+ * transmitter's camera link (docs/spi-transport.md sections 2.3 and 2.5):
+ *
+ *   P0.13 = MOSI  (from Pi GPIO10, 1k in line)
+ *   P0.14 = MISO  (to   Pi GPIO9)
+ *   P0.15 = RDY   (to   Pi GPIO25); plain GPIO, high = block armed
+ *   P0.16 = SCK   (from Pi GPIO11, 1k in line)
+ *   P0.18 = CSN   (from Pi GPIO8/CE0, 1k in line)
+ *
+ * Unlike the UART variant the console stays on VCOM0 (uart0): the video no
+ * longer uses those pads.
+ *
+ * VDD_IO 3.0 V: the receiver's UART overlay never needed this (VCOM is on the
+ * interface MCU), but here MISO and RDY are read directly by the Pi, whose
+ * input-high threshold is about 2.0 V, so the board's default 1.8 V rail is
+ * not enough. Same override as the transmitter overlay; see there for the
+ * reasoning behind moving both bucks.
+ */
+
+&pmic_main {
+	regulators {
+		BUCK1 {
+			regulator-min-microvolt = <3000000>;
+			regulator-max-microvolt = <3000000>;
+			regulator-init-microvolt = <3000000>;
+		};
+
+		BUCK2 {
+			regulator-min-microvolt = <3000000>;
+			regulator-max-microvolt = <3000000>;
+			regulator-init-microvolt = <3000000>;
+		};
+	};
+};
+
+/ {
+	chosen {
+		dectcam,link-spi = &spi3;
+	};
+
+	/* The RDY line, read by spis_link.c via DT_PATH(zephyr_user). */
+	zephyr,user {
+		rdy-gpios = <&gpio0 15 GPIO_ACTIVE_HIGH>;
+	};
+};
+
+/* RDY low from reset on; the Pi also keeps a pull-down. */
+&gpio0 {
+	dectcam_rdy_hog: dectcam-rdy-hog {
+		gpio-hog;
+		gpios = <15 GPIO_ACTIVE_HIGH>;
+		output-low;
+	};
+};
+
+/*
+ * The board declares spi3 as the SPIM of the external flash. Turn it into a
+ * SPIS: no flash child node, no cs-gpios (the driver rejects GPIO chip
+ * select; CSN is the SPIS hardware pin from pinctrl below).
+ */
+/delete-node/ &gd25wb256;
+
+&spi3 {
+	compatible = "nordic,nrf-spis";
+	status = "okay";
+	/delete-property/ cs-gpios;
+	def-char = <0x00>;
+	pinctrl-0 = <&spi3_spis_default>;
+	pinctrl-1 = <&spi3_spis_sleep>;
+	pinctrl-names = "default", "sleep";
+};
+
+&pinctrl {
+	spi3_spis_default: spi3_spis_default {
+		group1 {
+			psels = <NRF_PSEL(SPIS_MOSI, 0, 13)>,
+				<NRF_PSEL(SPIS_SCK, 0, 16)>;
+			/* Driven by the master; pull-down is the safe idle level. */
+			bias-pull-down;
+		};
+		group2 {
+			psels = <NRF_PSEL(SPIS_CSN, 0, 18)>;
+			/* Idle = deselected. */
+			bias-pull-up;
+		};
+		group3 {
+			psels = <NRF_PSEL(SPIS_MISO, 0, 14)>;
+			nordic,drive-mode = <NRF_DRIVE_H0H1>;
+		};
+	};
+
+	spi3_spis_sleep: spi3_spis_sleep {
+		group1 {
+			psels = <NRF_PSEL(SPIS_MOSI, 0, 13)>,
+				<NRF_PSEL(SPIS_SCK, 0, 16)>,
+				<NRF_PSEL(SPIS_CSN, 0, 18)>,
+				<NRF_PSEL(SPIS_MISO, 0, 14)>;
+			low-power-enable;
+		};
+	};
+};
