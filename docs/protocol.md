@@ -241,6 +241,21 @@ DECTCAM_MAX_PAYLOAD = TBS(mcs, subslots) − DECTCAM_HDR_LEN − DECTCAM_CRC_LEN
 
 For the default MCS 4 / 8 subslots (TBS = 700 B) that is **687 bytes**.
 
+**MCS 0–3 are not usable with 8-subslot packets.** The 687 B payload (700 B TBS)
+only fits the MCS 4 transport block; at MCS 0–3 the same 8 subslots carry fewer
+bytes, so the TX rejects `SET_MCS 0..3` with `rejected: value out of range`.
+Supporting them would need more subslots per packet (and a smaller fragment
+payload). The viewer UI therefore shows MCS 0–3 greyed out; the opcode range
+0–4 is kept in the protocol.
+
+**Control-burst power follows the commanded power.** The RX sends control
+bursts at power idx 4 after boot (`CONFIG_DECTCAM_TX_POWER`; idx 13 overloads a
+TX a few metres away). When it relays `SET_TX_POWER(idx)` it sends that command
+at the current burst power, and on the TX's ACK (or, as a fallback, after the
+last burst without ACK) switches its own burst power to `idx`, so a distant TX
+that was turned up can still hear later commands. Re-sending the same power is
+idempotent.
+
 The TX firmware asserts at build time that the configured MCS and subslot
 combination is legal (see the TBS table in `architecture.md`; many
 combinations are marked unsupported) and that the resulting payload is > 0.

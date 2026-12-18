@@ -206,6 +206,29 @@ int radio_stop_rx(void)
 	return 0;
 }
 
+/*
+ * Power index for control bursts. Starts at the build default and follows the
+ * power the operator commands for the far end (see ctrl.c), so a distant
+ * transmitter that was turned up can still hear us.
+ */
+static uint8_t s_ctrl_power = CONFIG_DECTCAM_TX_POWER;
+
+void radio_set_ctrl_power(uint8_t idx)
+{
+	if (idx > 13) {
+		return;
+	}
+	if (idx != s_ctrl_power) {
+		LOG_INF("control burst power idx %u -> %u", s_ctrl_power, idx);
+	}
+	s_ctrl_power = idx;
+}
+
+uint8_t radio_ctrl_power(void)
+{
+	return s_ctrl_power;
+}
+
 /* One transmission. The caller owns stopping and restarting reception. */
 static int tx_once(const uint8_t *data, size_t len)
 {
@@ -216,7 +239,7 @@ static int tx_once(const uint8_t *data, size_t len)
 		.short_network_id = (CONFIG_DECTCAM_NETWORK_ID & 0xff),
 		.transmitter_id_hi = (s_device_id >> 8),
 		.transmitter_id_lo = (s_device_id & 0xff),
-		.transmit_power = CONFIG_DECTCAM_TX_POWER,
+		.transmit_power = s_ctrl_power,
 		.reserved = 0,
 		.df_mcs = CONFIG_DECTCAM_MCS,
 	};

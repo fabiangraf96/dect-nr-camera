@@ -9,6 +9,8 @@ let localResult = false;   // a command was issued from this page
 // modem caps the real output at its power class, so these are upper bounds.
 const POWER_DBM = [-40, -30, -20, -16, -12, -8, -4, 0, 4, 7, 10, 14, 16, 19];
 // Link capacity relative to MCS 4 (measured for 0/1/2/4, MCS 3 interpolated).
+// MCS 0-3: the 687 B payload only fits the MCS 4 TBS at 8 subslots; the TX rejects lower.
+const MCS_MIN_SUPPORTED = 4;
 const MCS_CAP = ["~18 %", "~35 %", "~53 %", "~70 %", "100 %"];
 const CARRIERS = [];
 for (let c = 1657; c <= 1677; c += 2) CARRIERS.push(c);
@@ -37,7 +39,13 @@ const carrierText = (c) => (c === null || c === undefined) ? "–" : `${c} · ${
     const b = document.createElement("button");
     b.type = "button"; b.dataset.mcs = m;
     b.innerHTML = `MCS ${m}<span>${cap}</span>`;
-    b.addEventListener("click", () => { selMcs = m; dirty.add("mcs"); renderMcs(); });
+    if (m < MCS_MIN_SUPPORTED) {
+      // Kept visible to document what exists, but the transmitter rejects it.
+      b.disabled = true;
+      b.title = "needs more subslots, not supported with the current 8-subslot packet";
+    } else {
+      b.addEventListener("click", () => { selMcs = m; dirty.add("mcs"); renderMcs(); });
+    }
     seg.appendChild(b);
   });
   const sel = $("carrier");

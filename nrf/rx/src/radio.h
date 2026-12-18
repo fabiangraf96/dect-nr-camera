@@ -38,6 +38,10 @@ int radio_stop_rx(void);
  */
 int radio_send_ctrl_burst(const uint8_t *data, size_t len, int count, uint32_t gap_ms);
 
+/* Power index (0..13) used for control bursts. Defaults to DECTCAM_TX_POWER. */
+void radio_set_ctrl_power(uint8_t idx);
+uint8_t radio_ctrl_power(void);
+
 /* Retune the receiver. The far end must be moved separately and first. */
 int radio_set_carrier(uint16_t carrier);
 
