@@ -416,3 +416,38 @@ Order matters: each hop is proven before it becomes a variable (as in `docs/wiri
 8. **RDY glitches at nRF boot / DECT modem init**: pad must be configured low early (devicetree `output-low` hog) and masters keep a pull-down.
 9. **Shared ground only, no common supply** between Pi/ESP32/EKs: keep ground wires short; the Pi's 3.3 V I/O vs EK 3.0 V is protected by the 1 kΩ series resistors, never power the EK from the Pi header.
 10. **Block magic** `0xA5` could appear in an undriven line pattern; hcrc (CRC-8) makes false accepts ~1/256 per bad block, then seq/len checks catch it; acceptable because packet CRC-16 still protects the payload.
+
+## 10. nRF implementation notes (as built)
+
+Status: TX and RX build for SPI and UART (nRF9131 EK). **Not run on hardware**:
+nothing was flashed, so SPIS timing, the RDY race handling and throughput are untested.
+
+Deviations from the plan above:
+
+* **Overlay.** The draft sketch in 2.3 is superseded by
+  `nrf/{tx,rx}/boards/nrf9131ek_nrf9131_ns_spi.overlay`. The external-flash child node is
+  removed with `/delete-node/ &gd25wb256;` (the label from the board dts, not the
+  unit-address form of the sketch). `&spi3` gets `compatible = "nordic,nrf-spis"` and
+  `/delete-property/ cs-gpios;` (the SPIS driver rejects GPIO chip select; CSN is the hardware
+  pin) plus the pinctrl groups of 2.3. RDY (P0.15) is a plain GPIO read from
+  `zephyr,user { rdy-gpios }`, with a `gpio-hog` output-low so the pad is low from reset.
+  The RX overlay also sets both bucks to 3.0 V (the Pi needs VIH about 2.0 V on MISO/RDY);
+  the UART RX build never needed that.
+  `boards/..._ns_spi.conf` exists but is deliberately empty: it replaces the UART one, which
+  sets `CONFIG_UART_3_*` symbols that do not exist without uart3.
+* **RX console** stays on `uart0`/VCOM0 in the SPI build (not RTT), since uart3 no longer takes
+  its pads.
+* **Shared code:** `nrf/common/spis_link.[ch]` (block engine, RDY, flow control via `rx_space()`,
+  stats) and `nrf/common/pkt_stream.[ch]` (CRC-16 stream parser factored out of `uart_in.c`).
+  `nrf/tx/src/spis_in.c` and `nrf/rx/src/spis_out.c` are thin adapters that keep the
+  `uart_in.h` / `uart_out.h` APIs (so there is no separate `link_in.h`).
+* **Build helper:** `SPI=1 scripts/build_nrf.sh <tx|rx>` (not `TRANSPORT=spi`; `scripts/` is
+  gitignored) builds into `nrf/build/<app>-9131ek-spi`. The UART build is unchanged and the
+  default. `BOARD=9151` with `SPI=1` is rejected.
+* **RX test generator** is `CONFIG_DECTCAM_RX_SPI_TESTGEN` (not `..._SELFGEN`), SPI builds only. It
+  pushes synthetic FRAME_META + JPEG_FRAG packets (valid CRC-16, counting payload, FF D8 / FF D9
+  markers) into the same ring as the radio output. `CONFIG_DECTCAM_RX_SPI_TESTGEN_KBPS` (default
+  200, range 1..900 kB/s of stream bytes) and `..._FRAME_BYTES` (default 24000) set rate and frame
+  size. Build: `SPI=1 TESTGEN=1 TESTGEN_KBPS=213 scripts/build_nrf.sh rx`, output in
+  `nrf/build/rx-9131ek-spi-testgen`. There is **no runtime shell/CTRL knob**; the rate is
+  compile-time. Real radio packets are still forwarded as well.
