@@ -288,3 +288,48 @@ Both UART links replaced by SPI at 4 MHz; MCS4, fps 30. Details: docs/spi-transp
 | SPI TX test pattern | 212.9 at Pi | - | - | - |
 
 Bottleneck is now the DECT radio (200-217 kB/s); the SPI legs and the Pi keep up (0 drops, 0 CRC errors).
+
+
+## Range configuration (MCS 0, 19 dBm, fixed at build time)
+
+For range tests the radio link is hard-wired for maximum robustness; no control
+command is needed in the field (boot defaults are the settings):
+
+| | bench default | range |
+|---|---|---|
+| MCS / subslots | 4 / 8 (700 B TBS) | **0 / 16** (249 B TBS) |
+| fragment payload | 687 B | **236 B** (249 - 13 B overhead) |
+| TX power index (TX data and RX control bursts) | 4 | **13** (19 dBm) |
+| camera | VGA/QVGA | **HD 1280x720, q8, 2 fps target** |
+
+Build (WSL, repo root; separate build dirs, the bench builds are untouched):
+
+    RANGE=1 SPI=1 scripts/build_nrf.sh tx     # nrf/build/tx-9131ek-spi-range
+    RANGE=1 SPI=1 scripts/build_nrf.sh rx     # nrf/build/rx-9131ek-spi-range
+    scripts/build_esp32_range.sh              # esp32/build_range
+
+which are `west build -b nrf9131ek/nrf9131/ns -d <dir> <tx|rx> -- -DFILE_SUFFIX=spi
+-DEXTRA_CONF_FILE=prj_range.conf` (fragments `nrf/{tx,rx}/prj_range.conf`) and
+`idf.py -B build_range -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.spi.defaults;sdkconfig.range.defaults" -DSDKCONFIG=sdkconfig.range_gen build`.
+
+Flash (from Windows, serials TX 1051063544, RX 1051093599, ESP32 on COM17):
+
+    nrfutil device program --serial-number <snr> --firmware nrf/build/<tx|rx>-9131ek-spi-range/merged.hex ^
+        --options chip_erase_mode=ERASE_RANGES_TOUCHED_BY_FIRMWARE,verify=VERIFY_READ,reset=RESET_SYSTEM
+    # "application core access port is protected": run `nrfutil device recover --serial-number <snr>` first
+    esptool --chip esp32s3 -p COM17 -b 460800 write_flash --flash_mode dio --flash_size 16MB --flash_freq 80m ^
+        0x0 bootloader.bin 0x8000 partition-table.bin 0x10000 dect_cam_esp32.bin   # from esp32/build_range
+
+The packet size must match on all three: TX and RX derive it from MCS +
+subslots (`dectcam_cfg.h`, build-asserted), the ESP32 uses
+`CONFIG_DECTCAM_FRAG_PAYLOAD=236`. The viewer limit (1024 B) is not affected.
+
+MCS 0 needs a longer ESP32 send-queue wait (`CONFIG_DECTCAM_TX_SPACE_TIMEOUT_MS=500`,
+default 50): one 2 kB SPI block is 43 ms of air time, and with 50 ms every frame
+was abandoned mid-way ("link stalled at fragment 103/114").
+
+Measured on the bench (boards ~1 m apart, so the 19 dBm receiver is overdriven,
+RSSI about -10 dBm; no CRC errors regardless): MCS 0 / 236 B fragments carry about
+195 packets/s = 46 kB/s of payload; HD q8 frames are ~28 kB (120 fragments), so
+**~1.6-1.8 fps, ~49 kB/s** on the Pi (`/api/status`: mcs 0, tx_power 13,
+pdc_crc_err 0, frames_lost not rising).

@@ -55,7 +55,7 @@ static const char *TAG = "link";
  * right policy for live video: a frame delayed behind a stalled link is worth
  * less than the next fresh one.
  */
-#define TX_SPACE_TIMEOUT_MS 50
+#define TX_SPACE_TIMEOUT_MS (CONFIG_DECTCAM_TX_SPACE_TIMEOUT_MS)
 
 /*
  * The driver's ring buffer. Sized to a few fragments so a burst does not

@@ -20,6 +20,8 @@ config DECTCAM_FRAMESIZE_CIF
     bool "CIF 352x288    (~6-12 kB/frame)"
 config DECTCAM_FRAMESIZE_VGA
     bool "VGA 640x480    (~15-35 kB/frame)"
+config DECTCAM_FRAMESIZE_HD
+    bool "HD 1280x720    (~40-80 kB/frame at q8)"
 endchoice
 
 config DECTCAM_JPEG_QUALITY
@@ -304,6 +306,17 @@ config DECTCAM_FRAG_PAYLOAD
       This MUST match CONFIG_DECTCAM_MCS / CONFIG_DECTCAM_PACKET_LEN_SUBSLOTS
       on the nRF9151 transmitter. See docs/architecture.md for
       the transport block size table.
+
+config DECTCAM_TX_SPACE_TIMEOUT_MS
+    int "Max wait for room in the send queue (ms)"
+    default 50
+    range 10 5000
+    help
+      A fragment that finds the queue full for this long abandons the rest of
+      the frame. At the 213 kB/s of MCS 4 the nRF takes a 2 kB SPI block every
+      ~10 ms, so 50 ms is plenty. At MCS 0 (~45 kB/s) one block is 43 ms of air
+      time and the gap between blocks exceeds 50 ms now and then, which
+      killed every frame mid-way: the range build raises this to 500.
 
 config DECTCAM_METAINTERVAL_MS
     int "FRAME_META keepalive interval (ms)"

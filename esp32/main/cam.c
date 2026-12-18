@@ -116,6 +116,8 @@ static framesize_t initial_framesize(void)
 	return FRAMESIZE_CIF;
 #elif CONFIG_DECTCAM_FRAMESIZE_VGA
 	return FRAMESIZE_VGA;
+#elif CONFIG_DECTCAM_FRAMESIZE_HD
+	return FRAMESIZE_HD;
 #else
 	return FRAMESIZE_QVGA;
 #endif
