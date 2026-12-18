@@ -301,6 +301,43 @@ Everything that protrudes past either end of the breadboard (ESP32-S3's `TX`,
 `RX`, `GPIO1` at the near end; nRF9131 EK's `P0.26`–`P0.31` at the far end) is
 electrically dead and needs no wire at all.
 
+## SPI link wiring (alternative to UART)
+
+With the SPI transport (\scripts/build_esp32_spi.sh\, see
+\docs/spi-transport.md\) the same four ESP32 wires are reused one-for-one and
+**one wire is added**: chip select on \GPIO2\. \GPIO2\ is module row 4 of the
+right header, so the used span is module rows 4–20 = 17 rows, which still fits
+the 17-row mini breadboard with the same shift as above (BB row = module pin row
+− 3, \GPIO2\ lands on BB row 1, \GND\ on row 17). \GPIO2\ also drives the
+on-board LED, which flickers with chip select; that is harmless.
+
+### ESP32-S3 (right header) ↔ nRF9131 EK (left header)
+
+| ESP32-S3 pin | BB row | Signal | nRF9131 EK pin | BB row | Part |
+|---|---|---|---|---|---|
+| \GPIO42\ | 2 | MOSI → | \P0.13\ | 4 | 1 kΩ series |
+| \GPIO21\ | 14 | MISO ← | \P0.14\ | 6 | — |
+| \GPIO41\ | 3 | RDY ← | \P0.15\ | 7 | — |
+| \GPIO47\ | 13 | SCK → | \P0.16\ | 8 | 1 kΩ series |
+| \GPIO2\ | 1 | CSN → | \P0.18\ | 10 | 1 kΩ series |
+| \GND\ | 17 | GND | \GND\ | 5 | — |
+
+Six jumpers across the centre channel (the five of the UART wiring plus CSN).
+The BB row numbers on the nRF side are the module pin rows (flush, no shift).
+
+### Receiver nRF9131 EK ↔ Raspberry Pi 3B
+
+Only the RX EK is wired to the Pi; the Pi is powered separately.
+
+| RX EK pin | Signal | Pi header pin | BCM | Part |
+|---|---|---|---|---|
+| \P0.13\ | MOSI ← | 19 | GPIO10 | 1 kΩ series |
+| \P0.14\ | MISO → | 21 | GPIO9 | — |
+| \P0.15\ | RDY → | 22 | GPIO25 | — |
+| \P0.16\ | SCK ← | 23 | GPIO11 | 1 kΩ series |
+| \P0.18\ | CSN ← | 24 | GPIO8 (CE0) | 1 kΩ series |
+| \GND\ | GND | 25 | – | — |
+
 ## Receiver board
 
 Nothing to wire, on either board. Connect the RX kit to the PC with USB-C; the

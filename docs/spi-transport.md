@@ -156,14 +156,13 @@ data lines and are not needed); the matrix is good to 80 MHz output and
 | MISO (was UART RX) | `GPIO21` | – | `P0.14` |
 | RDY (was CTS) | `GPIO41`, input, internal pull-down, `GPIO_INTR_POSEDGE` | – | `P0.15` |
 | SCLK (was RTS) | `GPIO47` | 1 kΩ | `P0.16` |
-| CS (new) | `GPIO1` | 1 kΩ | `P0.18` |
+| CS (new) | `GPIO2` | 1 kΩ | `P0.18` |
 | GND | `GND` (right header, last pin) | – | header GND |
 
-Only GPIO1 is new. Caveat: with GPIO1 (module row 3) and GND (row 20) the span
-is 18 rows, which does not fit the 17-row mini breadboard used today (see
-`docs/wiring.md`); use two jumper wires from the header, a longer board, or
-`GPIO2` (row 4, on-board LED — will flicker with CS) instead. The
-Kconfig option is `CONFIG_DECTCAM_SPI_CS_GPIO` so this is a one-line change.
+Only GPIO2 is new (module row 4 of the right header, same row span as the UART
+wiring, see `docs/wiring.md`). GPIO2 also drives the on-board LED, which
+flickers with CS; this is harmless. The Kconfig option is
+`CONFIG_DECTCAM_SPI_CS_GPIO`.
 
 ### 2.5 Raspberry Pi 3 Model B side (RX link)
 
@@ -380,7 +379,7 @@ which at 4 MHz is 10–20 % duty; its limit becomes the DECT radio.
 * `STATS` extension fields `tx_slow/tx_max_us` map to "block wait for master" times; document in `docs/protocol.md` annex (field semantics only, layout unchanged).
 
 ### 7.4 `esp32/main`
-* `esp32/main/Kconfig.projbuild`: `DECTCAM_TRANSPORT_SPI` choice; `DECTCAM_SPI_HOST` (SPI2_HOST), `DECTCAM_SPI_SCLK_GPIO=47`, `_MOSI_GPIO=42`, `_MISO_GPIO=21`, `_CS_GPIO=1`, `_RDY_GPIO=41`, `DECTCAM_SPI_HZ=4000000`, `DECTCAM_SPI_BLOCK=2048`.
+* `esp32/main/Kconfig.projbuild`: `DECTCAM_TRANSPORT_SPI` choice; `DECTCAM_SPI_HOST` (SPI2_HOST), `DECTCAM_SPI_SCLK_GPIO=47`, `_MOSI_GPIO=42`, `_MISO_GPIO=21`, `_CS_GPIO=2`, `_RDY_GPIO=41`, `DECTCAM_SPI_HZ=4000000`, `DECTCAM_SPI_BLOCK=2048`.
 * `esp32/main/link.c`: `#if CONFIG_DECTCAM_TRANSPORT_SPI` variant of `link_init`/`link_tx_task`/`link_poll_command` (existing `link_send_frame`/`write_pkt` ring is reused unchanged): `spi_bus_initialize(SPI2_HOST, …, SPI_DMA_CH_AUTO)`, device mode 0, `spi_device_polling_transmit` (or queued `spi_device_transmit`) with DMA-capable 2048 B buffers (`heap_caps_malloc(MALLOC_CAP_DMA)`); RDY GPIO ISR → task notification; link-rate cap (`link_set_rate`) applies to bytes per block; MISO payload → existing line parser (`link_poll_command`).
 * Keep the UART path; free GPIO42/21/41/47 are reused by SPI (no code removed).
 
@@ -412,7 +411,7 @@ Order matters: each hop is proven before it becomes a variable (as in `docs/wiri
 4. **No buffer swap with the Zephyr SPIS API**: one block of latency for data arriving after an idle arm; fallback is calling `nrfx_spis` directly.
 5. **Pi 3 timing**: `core_clk` scaling (set `core_freq=400`/`core_freq_min=400`), Python GIL wake latency and `spidev` ioctl cost (~0.1–0.3 ms); libgpiod 1.x vs 2.x API differences between Bookworm/Trixie.
 6. **Signal integrity at 8 MHz** with breadboard jumpers and 1 kΩ series resistors: RC ≈ 10 ns, fine for a 62 ns half-cycle, but MISO is clocked back through the ESP32 GPIO matrix and the Pi's wiring; start at 4 MHz.
-7. **ESP32 GPIO1** for CS makes the wiring 18 rows wide (see §2.4); GPIO2 (LED) is the alternative.
+7. **ESP32 GPIO2** is used for CS (confirmed pinout); it also drives the on-board LED, which flickers harmlessly (see §2.4).
 8. **RDY glitches at nRF boot / DECT modem init**: pad must be configured low early (devicetree `output-low` hog) and masters keep a pull-down.
 9. **Shared ground only, no common supply** between Pi/ESP32/EKs: keep ground wires short; the Pi's 3.3 V I/O vs EK 3.0 V is protected by the 1 kΩ series resistors, never power the EK from the Pi header.
 10. **Block magic** `0xA5` could appear in an undriven line pattern; hcrc (CRC-8) makes false accepts ~1/256 per bad block, then seq/len checks catch it; acceptable because packet CRC-16 still protects the payload.

@@ -6,7 +6,7 @@
 #   MISO GPIO21 <- nRF P0.14
 #   RDY  GPIO41 <- nRF P0.15   (input, pull-down, rising-edge interrupt)
 #   SCLK GPIO47 -> nRF P0.16   (1 kohm in series)
-#   CS   GPIO1  -> nRF P0.18   (1 kohm in series)
+#   CS   GPIO2  -> nRF P0.18   (1 kohm in series)
 #   GND  <-> GND
 #
 # The nRF side must be built for SPI as well (nrf/tx -DFILE_SUFFIX=spi).

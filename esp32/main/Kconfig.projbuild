@@ -132,13 +132,14 @@ config DECTCAM_SPI_MISO_GPIO
 
 config DECTCAM_SPI_CS_GPIO
     int "SPI chip select GPIO (to nRF SPIS CSN)"
-    default 1
+    default 2
     depends on DECTCAM_TRANSPORT_SPI
     help
       Hardware CS, driven by the SPI peripheral, low for the whole 2048 B
-      block. The only new wire compared with the UART link. GPIO1 makes the
-      breadboard span 18 rows (docs/spi-transport.md 2.4); GPIO2 is the
-      alternative but carries the on-board LED. 1 kohm in series.
+      block. The only new wire compared with the UART link. GPIO2 (row 4 of
+      the right-hand header) keeps the breadboard span within 17 rows; it
+      also drives the on-board LED, which flickers harmlessly with CS.
+      1 kohm in series.
 
 config DECTCAM_SPI_RDY_GPIO
     int "RDY GPIO (from nRF RDY)"
