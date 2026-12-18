@@ -1,7 +1,6 @@
 # DECT NR+ live camera link
 
-Live video from a camera module to a PC over a **DECT NR+** radio link built
-from a pair of Nordic nRF91 kits.
+Live JPEG video from an ESP32-S3 camera over a DECT NR+ link (2 × nRF9131 EK) to a Raspberry Pi web viewer.
 Browser UI during a range test (QXGA 2048×1536, MCS 0, +19 dBm): all radio and camera
 settings are adjustable at runtime and the active values are shown live.
 
@@ -9,151 +8,159 @@ settings are adjustable at runtime and the active values are shown live.
   <img src="docs/webui_range.png" alt="Browser UI with live image and settings" width="800" />
 </p>
 
-```
-┌────────────────┐  UART 1 Mbaud  ┌──────────────┐   DECT NR+    ┌──────────────┐  VCOM1 1 Mbaud ┌─────────┐
-│ ESP32-S3 + cam │ ─────────────► │ nRF91 kit    │ ────────────► │ nRF91 kit    │ ─────────────► │ PC      │
-│ JPEG frames    │  framed frags  │ transmitter  │   1.9 GHz     │ receiver     │  framed frags  │ viewer  │
-└────────────────┘                └──────────────┘               └──────────────┘                └─────────┘
-```
-
-The camera board and its firmware are identical for both kits. Everything that
-differs is one overlay and one `.conf` per board under `nrf/<app>/boards/`.
-
-The sensor produces JPEG, the camera board chops each frame into fragments
-sized to exactly one DECT transport block, and both radio boards move those
-fragments without ever looking inside them. All image handling lives at the two
-ends, which keeps the radio firmware small and lets every hop be tested on its
-own.
-
-## Measured
-
-End to end at QVGA, JPEG quality 6, boards about 30 cm apart:
+## Architecture
 
 ```
-291 frames, 0 lost, 14.6 fps, 41.1 kB/s
-291/291 decoded, 0 packet CRC errors
-RSSI -33 dBm, SNR 24 dB, 0 radio errors
+OV3660 ─ ESP32-S3 ══ SPI ══ nRF9131 EK (TX) ~~ DECT NR+ ~~ nRF9131 EK (RX) ══ SPI ══ Raspberry Pi 3B ── HTTP :8089 ──► browser
+ camera   JPEG frags  master   slave                          slave                  master   viewer (Python)
 ```
 
-Resolution and quality are changeable at runtime. See
-[`docs/results.md`](docs/results.md) for the full measurements, the resolution
-ladder, and the traps met along the way.
-
-## Repository layout
-
-| Path | What |
-|---|---|
-| [`nrf/`](nrf) | Transmitter and receiver firmware — Zephyr / nRF Connect SDK |
-| [`esp32/`](esp32) | Camera firmware — ESP-IDF |
-| [`viewer/`](viewer) | Reassembly and live display — Python + OpenCV |
-| [`docs/`](docs) | Architecture, wire protocol, wiring, measurements |
-
-The wire format is specified in [`docs/protocol.md`](docs/protocol.md).
-`nrf/common/dectcam_proto.h` is the reference implementation; it is copied
-verbatim into `esp32/main/` and mirrored in Python as
-`viewer/dectcam_viewer/proto.py`, and a self-test checks the copies against one
-another.
+- Camera board splits each JPEG into fragments of one DECT transport block; the radio boards forward them opaquely.
+- SPI block protocol: 2048 B blocks, slave `RDY` line, mode 0 (see [`docs/spi-transport.md`](docs/spi-transport.md)).
+- UART transport (1 Mbaud, RTS/CTS) is still selectable as fallback (default build without `-DFILE_SUFFIX=spi`); see [`docs/wiring.md`](docs/wiring.md).
 
 ## Hardware
 
-| | |
-|---|---|
-| Radio | 2 × nRF9151 DK **or** 2 × nRF9131 EK, with DECT NR+ modem firmware installed |
-| Camera | ESP32-S3 board with an OV2640 or OV3660 sensor and PSRAM |
-| Wiring | 4 jumper wires plus ground, 2 series resistors |
+- 2 × nRF9131 EK (DECT NR+ modem firmware installed)
+- ESP32-S3 camera board with OV2640/OV3660 and PSRAM (developed on Freenove ESP32-S3 WROOM CAM)
+- Raspberry Pi 3B (Raspberry Pi OS, SPI enabled, 2.5 A supply)
+- 6 × 1 kΩ resistors, jumper wires, common ground
 
-Developed on a Freenove ESP32-S3 WROOM CAM, which is pin-compatible with
-Espressif's ESP32-S3-EYE. Any ESP32-S3 camera board works if you adjust the pin
-map in `esp32/main/cam.c`.
+## Wiring
 
-DECT NR+ operation needs the DECT PHY modem firmware on the nRF91, which is
-distributed separately by Nordic Semiconductor and is not part of this
-repository.
+SPI master → slave lines (MOSI, SCK, CSN) get a 1 kΩ series resistor. Every board is powered separately; only ground is shared. EK VDD_IO must be 3.0 V.
 
-See [`docs/wiring.md`](docs/wiring.md) before connecting anything — in
-particular the two series resistors and the I/O rail voltage.
+ESP32-S3 (master) ↔ TX EK (slave):
 
-## Getting started
+| Signal | ESP32-S3 | TX EK | Part |
+|---|---|---|---|
+| MOSI → | `GPIO42` | `P0.13` | 1 kΩ |
+| MISO ← | `GPIO21` | `P0.14` | – |
+| RDY ← | `GPIO41` | `P0.15` | – |
+| SCK → | `GPIO47` | `P0.16` | 1 kΩ |
+| CSN → | `GPIO2` | `P0.18` | 1 kΩ |
+| GND | `GND` | `GND` | – |
 
-Each part builds with its own vendor toolchain; there is no top-level build.
+RX EK (slave) ↔ Raspberry Pi 3B (master):
+
+| Signal | RX EK | Pi header pin | BCM | Part |
+|---|---|---|---|---|
+| MOSI ← | `P0.13` | 19 | GPIO10 | 1 kΩ |
+| MISO → | `P0.14` | 21 | GPIO9 | – |
+| RDY → | `P0.15` | 22 | GPIO25 | – |
+| SCK ← | `P0.16` | 23 | GPIO11 | 1 kΩ |
+| CSN ← | `P0.18` | 24 | GPIO8 (CE0) | 1 kΩ |
+| GND | `GND` | 25 | – | – |
+
+Breadboard layout, UART wiring and pin rationale: [`docs/wiring.md`](docs/wiring.md).
+
+## Build and flash
+
+`scripts/` is not tracked; use the plain commands.
+
+nRF (nRF Connect SDK, `-DFILE_SUFFIX=spi` selects the SPI overlay/conf; separate build dirs):
 
 ```bash
-# 1. radio firmware  (needs nRF Connect SDK)
-#    swap in nrf9131ek/nrf9131/ns for the EK; keep the build dirs apart
 cd nrf
-west build -b nrf9151dk/nrf9151/ns -d build/tx-9151dk tx
-west build -b nrf9151dk/nrf9151/ns -d build/rx-9151dk rx
-west flash -d build/tx-9151dk --dev-id <transmitter-serial>
-west flash -d build/rx-9151dk --dev-id <receiver-serial>
+west build -b nrf9131ek/nrf9131/ns -d build/tx-9131ek-spi tx -- -DFILE_SUFFIX=spi
+west build -b nrf9131ek/nrf9131/ns -d build/rx-9131ek-spi rx -- -DFILE_SUFFIX=spi
+west flash -d build/tx-9131ek-spi --dev-id <tx-serial>
+west flash -d build/rx-9131ek-spi --dev-id <rx-serial>
+```
 
-# 2. camera firmware  (needs ESP-IDF)
-cd ../esp32
+ESP32-S3 (ESP-IDF):
+
+```bash
+cd esp32
 idf.py set-target esp32s3
-idf.py build
-idf.py -p /dev/ttyUSB0 flash
+idf.py -B build_spi -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.spi.defaults" \
+       -DSDKCONFIG=sdkconfig.spi_gen build
+idf.py -B build_spi -DSDKCONFIG=sdkconfig.spi_gen -p /dev/ttyUSB0 flash monitor
+```
 
-# 3. viewer  (needs Python 3.10+)
-cd ../viewer
+UART variant: omit `-DFILE_SUFFIX=spi` / the SPI sdkconfig defaults (see [`nrf/README.md`](nrf/README.md), [`esp32/README.md`](esp32/README.md)).
+
+## Raspberry Pi setup
+
+`/boot/firmware/config.txt`:
+
+```
+dtparam=spi=on
+core_freq=400
+core_freq_min=400
+```
+
+Reboot, then:
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r viewer/requirements.txt -r viewer/requirements-pi.txt
+.venv/bin/python viewer/web.py --spi /dev/spidev0.0 --rdy-gpio 25 \
+    --http-port 8089 --host 0.0.0.0 --spi-hz 4000000
+```
+
+Open `http://<pi>:8089/`. If `gpiod` fails to build: `sudo apt install python3-dev gcc libgpiod-dev`.
+
+Optional systemd unit `/etc/systemd/system/dectcam-viewer.service`:
+
+```ini
+[Unit]
+Description=DECT NR+ camera viewer
+After=network.target
+
+[Service]
+User=pi
+WorkingDirectory=/home/pi/dect-nr-camera
+ExecStart=/home/pi/dect-nr-camera/.venv/bin/python viewer/web.py --spi /dev/spidev0.0 --rdy-gpio 25 --http-port 8089 --host 0.0.0.0 --spi-hz 4000000
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+```
+
+`sudo systemctl enable --now dectcam-viewer`
+
+## Viewer on a PC (UART variant)
+
+```bash
+cd viewer
 python3 -m venv .venv
 ./.venv/bin/pip install -r requirements.txt
-./run_viewer.sh
-# browser UI instead: see viewer/README.md (python viewer/web.py --port <port> --http-port 8089)
+./run_viewer.sh                                  # OpenCV window
+python web.py --port <serial-port> --http-port 8089   # browser UI
 ```
 
-Full instructions, including how to tell the two DKs apart and what to check
-when nothing appears, are in each subdirectory's README.
+Details: [`viewer/README.md`](viewer/README.md).
 
-## Runtime control
+## Controls
 
-Everything adjustable is reachable from the PC, through a side panel next to
-the picture:
+- Camera: resolution, JPEG quality, frame rate
+- Data link: MCS 0–4, TX power 0–13
+- Control channel (RX → TX): fixed MCS 0, maximum power
 
-```bash
-cd viewer && ./run_panel.sh
-```
+Adjusted in the web UI; commands travel PC/Pi → RX EK → radio → TX EK → ESP32.
 
-<p align="center">
-  <img src="docs/panel_viewer.png" alt="setup" width="450" />
-</p>
-
-| Radio | Camera |
-|---|---|
-| Carrier (1657–1677, odd) | Resolution |
-| MCS | Target frame rate |
-| Transmit power index | JPEG quality |
-
-Commands travel against the video — PC → receiver → over the air → transmitter
-— and the transmitter either applies them to its radio or passes them to the
-camera. It announces its settings once a second, so the panel shows where the
-link actually is rather than what was last asked for.
-
-Changing the carrier moves both ends. Neither waits for the other: each retunes
-on its own timer and returns to the previous channel by itself if no traffic
-appears, so a command that only half arrives cannot strand them apart.
-
-The same commands are available without the GUI:
-
-```bash
-scripts/send_ctrl.py carrier 1667
-scripts/send_ctrl.py res hvga
-scripts/read_state.py
-```
-
-and the transmitter's own shell still works for the camera:
+## Repository layout
 
 ```
-dectcam-tx:~$ cam quality 4
-dectcam-tx:~$ dectstat
+nrf/      TX/RX firmware (Zephyr / nRF Connect SDK); common/ shared code
+esp32/    camera firmware (ESP-IDF)
+viewer/   reassembly, web UI, SPI/serial sources (Python)
+docs/     documentation
 ```
 
-## Regulatory note
+## Docs
 
-Streaming video is a near-continuous transmit duty cycle. This firmware does
-**not** implement the channel-access rules of ETSI EN 301 406-2; a
-listen-before-talk gate is available as a build option but is not a substitute
-for compliance work. This is lab equipment, and it is the operator's
-responsibility to confirm what is permitted locally before transmitting.
+- [`docs/architecture.md`](docs/architecture.md)
+- [`docs/protocol.md`](docs/protocol.md)
+- [`docs/spi-transport.md`](docs/spi-transport.md)
+- [`docs/wiring.md`](docs/wiring.md)
+- [`docs/pinout.md`](docs/pinout.md)
+- [`docs/results.md`](docs/results.md)
+- [`docs/sweep_quality.md`](docs/sweep_quality.md)
 
-## Licence
+## License
 
-GPL-3.0-only. See [`LICENSE`](LICENSE).
+GPL-3.0-only, see [`LICENSE`](LICENSE).
+
+The Nordic DECT NR+ PHY and modem libraries are proprietary and not covered by this license; they are obtained via the nRF Connect SDK under Nordic's license terms.
