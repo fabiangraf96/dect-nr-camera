@@ -1,7 +1,9 @@
 # DectCam
 
+DECT NR+ (ETSI TS 103 636) is a non-cellular radio standard: no SIM card, no operator, no subscription, unlike LTE/5G. It is designed for longer range than e.g. WiFi, and offers much higher data rates than LPWAN technologies such as LoRaWAN, enough to stream live video.
+
 Live video link from an ESP32-S3 camera over a DECT NR+ link (2 × nRF9131 EK) to a Raspberry Pi web viewer.
-A Browser UI allos adjusting all radio and camera settings at runtime.
+A Browser UI allows adjusting all radio and camera settings at runtime.
 
 <p align="center">
   <img src="docs/webui_range.png" alt="Browser UI with live image and settings" width="800" />
@@ -25,7 +27,8 @@ OV3660 ─ ESP32-S3 ══ SPI ══ nRF9131 EK (TX) ~~ DECT NR+ ~~ nRF9131 EK 
 - Raspberry Pi 3B (Raspberry Pi OS, SPI enabled, 2.5 A supply)
 - 6 × 1 kΩ resistors, jumper wires, common ground
 
-![Setup photo](docs/setup.jpg)
+<img src="docs/setup.jpg" alt="Setup photo" width="400">
+
 
 *Setup: receiver (RX EK + Raspberry Pi 3B) left, transmitter (ESP32-S3 camera + TX EK, power bank) right.*
 
@@ -112,9 +115,9 @@ Description=DECT NR+ camera viewer
 After=network.target
 
 [Service]
-User=pi
-WorkingDirectory=/home/pi/dect-nr-camera
-ExecStart=/home/pi/dect-nr-camera/.venv/bin/python viewer/web.py --spi /dev/spidev0.0 --rdy-gpio 25 --http-port 8089 --host 0.0.0.0 --spi-hz 4000000
+User=fabian
+WorkingDirectory=/home/fabian/dectcam
+ExecStart=/home/fabian/dectcam/.venv/bin/python viewer/web.py --spi /dev/spidev0.0 --rdy-gpio 25 --http-port 8089 --host 0.0.0.0 --spi-hz 4000000
 Restart=on-failure
 
 [Install]
