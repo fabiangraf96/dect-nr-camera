@@ -204,6 +204,7 @@ class SpidevGpiodLink:
         self._v1 = None  # libgpiod 1.x line
         self._v2 = None  # libgpiod 2.x request
         self._gpiod = None
+        self._fell = False  # falling RDY edge seen since the last transfer began
         if self._rdy is not None:
             import gpiod
 
@@ -243,15 +244,25 @@ class SpidevGpiodLink:
 
         return self._v2.get_value(self._rdy) == Value.ACTIVE
 
-    def _sleep_for_edge(self, timeout: float) -> None:
+    def _poll_events(self, timeout: float) -> None:
+        """Wait up to ``timeout`` s for edge events, consume all pending ones and
+        remember whether one of them was a falling edge (``_fell``)."""
+        g = self._gpiod
+        wait = timeout
         if self._v1 is not None:
             from datetime import timedelta
 
-            if self._v1.event_wait(timedelta(seconds=timeout)):
-                self._v1.event_read()
+            while self._v1.event_wait(timedelta(seconds=wait)):
+                ev = self._v1.event_read()
+                if ev.type == g.LineEvent.FALLING_EDGE:
+                    self._fell = True
+                wait = 0.0
         else:
-            if self._v2.wait_edge_events(timeout):
-                self._v2.read_edge_events()
+            while self._v2.wait_edge_events(wait):
+                for ev in self._v2.read_edge_events():
+                    if ev.event_type == g.EdgeEvent.Type.FALLING_EDGE:
+                        self._fell = True
+                wait = 0.0
 
     def wait_rdy(self, timeout: float, level: bool = True) -> bool:
         if self._rdy is None:
@@ -259,14 +270,31 @@ class SpidevGpiodLink:
             return True
         deadline = time.monotonic() + timeout
         while True:
-            if self._level() == level:
-                return True
+            if level:
+                if self._level():
+                    return True
+            else:
+                # The slave re-arms within tens of microseconds of END, much
+                # faster than a Python thread gets back from the ioctl, so the
+                # low phase is usually over before anyone can look at the
+                # level. The falling edge is queued in the kernel though, and
+                # it proves that END of the block just clocked was processed.
+                # (Waiting for the *level* to be low cost a 5 ms timeout per
+                # block and capped the link near 200 kB/s.)
+                self._poll_events(0.0)
+                if self._fell or not self._level():
+                    return True
             left = deadline - time.monotonic()
             if left <= 0:
                 return False
-            self._sleep_for_edge(left)
+            self._poll_events(left)
 
     def transfer(self, tx: bytes) -> bytes:
+        # Forget edges of earlier blocks; the falling edge that matters (END of
+        # this block) comes after the transfer has started.
+        if self._rdy is not None:
+            self._poll_events(0.0)
+            self._fell = False
         # xfer3 splits at spidev.bufsiz (default 4096) on its own; a 2048 B
         # block is a single message with CS low for its whole length.
         return bytes(self._spi.xfer3(list(tx)))

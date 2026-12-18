@@ -20,6 +20,7 @@ same reference vector.
 
 from __future__ import annotations
 
+import binascii
 import struct
 from dataclasses import dataclass
 from typing import Iterator, Optional
@@ -121,11 +122,19 @@ def _build_table() -> list[int]:
 _CRC_TABLE = _build_table()
 
 
-def crc16(data: bytes) -> int:
+def crc16_py(data: bytes) -> int:
+    """Table-driven reference implementation (about 3 us per byte on a Pi 3)."""
     crc = 0xFFFF
     for byte in data:
         crc = ((crc << 8) & 0xFFFF) ^ _CRC_TABLE[((crc >> 8) ^ byte) & 0xFF]
     return crc
+
+
+def crc16(data: bytes) -> int:
+    # binascii.crc_hqx is CRC-16/CCITT-FALSE (poly 0x1021, no reflection) when
+    # started at 0xFFFF, and runs in C. The pure Python loop capped the viewer
+    # on a Raspberry Pi 3 at about 250 kB/s, below what the SPI link delivers.
+    return binascii.crc_hqx(data, 0xFFFF)
 
 
 # --------------------------------------------------------------------------
