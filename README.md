@@ -15,8 +15,6 @@ This project repository is the first proof of concept of a video link over DECT 
 
 <p align="center"><img src="docs/architecture.png" alt="DectCam architecture" width="900"></p>
 
-The numbers in the diagram match the component numbers in [Hardware](#hardware).
-
 - Camera board splits each JPEG into fragments of one DECT transport block; the radio boards forward them opaquely.
 - SPI block protocol: 2048 B blocks, slave `RDY` line, mode 0 (see [`docs/spi-transport.md`](docs/spi-transport.md)).
 - UART transport (1 Mbaud, RTS/CTS) is still selectable as fallback (default build without `-DFILE_SUFFIX=spi`); see [`docs/wiring.md`](docs/wiring.md).
