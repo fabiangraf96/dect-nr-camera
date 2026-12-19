@@ -22,23 +22,27 @@ OV3660 ─ ESP32-S3 ══ SPI ══ nRF9131 EK (TX) ~~ DECT NR+ ~~ nRF9131 EK 
 
 ## Hardware
 
-- 2 × nRF9131 EK (DECT NR+ modem firmware installed)
-- ESP32-S3 camera board with OV2640/OV3660 and PSRAM (developed on Freenove ESP32-S3 WROOM CAM)
-- Raspberry Pi 3B (Raspberry Pi OS, SPI enabled, 2.5 A supply)
+- (1) ESP32-S3 camera board with OV2640/OV3660 and PSRAM (developed on Freenove ESP32-S3 WROOM CAM)
+- (2) TX nRF9131 EK and (3) RX nRF9131 EK (DECT NR+ modem firmware installed)
+- (4) Raspberry Pi 3B (Raspberry Pi OS, SPI enabled, 2.5 A supply)
 - 6 × 1 kΩ resistors, jumper wires, common ground
 
 <p align="center">
-  <img src="docs/setup.jpg" alt="Setup photo" width="400" /><br />
-  <em>Setup: receiver (RX EK + Raspberry Pi 3B) left, transmitter (ESP32-S3 camera + TX EK, power bank) right.</em>
+  <img src="docs/setup.jpg" alt="Setup photo" width="400" />
+</p>
+
+<p align="center">
+  <img src="docs/setup_description.png" alt="Setup with numbered components" width="700" /><br />
+  <em>Setup: transmitter (1 ESP32-S3 camera, 2 TX EK, power bank) right, receiver (3 RX EK, 4 Raspberry Pi 3B) left.</em>
 </p>
 
 ## Wiring
 
 SPI master → slave lines (MOSI, SCK, CSN) get a 1 kΩ series resistor. Every board is powered separately; only ground is shared. EK VDD_IO must be 3.0 V.
 
-ESP32-S3 (master) ↔ TX EK (slave):
+ESP32-S3 (1, master) ↔ TX EK (2, slave):
 
-| Signal | ESP32-S3 | TX EK | Part |
+| Signal | ESP32-S3 (1) | TX EK (2) | Part |
 |---|---|---|---|
 | MOSI → | `GPIO42` | `P0.13` | 1 kΩ |
 | MISO ← | `GPIO21` | `P0.14` | – |
@@ -47,9 +51,9 @@ ESP32-S3 (master) ↔ TX EK (slave):
 | CSN → | `GPIO2` | `P0.18` | 1 kΩ |
 | GND | `GND` | `GND` | – |
 
-RX EK (slave) ↔ Raspberry Pi 3B (master):
+RX EK (3, slave) ↔ Raspberry Pi 3B (4, master):
 
-| Signal | RX EK | Pi header pin | BCM | Part |
+| Signal | RX EK (3) | Pi (4) header pin | BCM | Part |
 |---|---|---|---|---|
 | MOSI ← | `P0.13` | 19 | GPIO10 | 1 kΩ |
 | MISO → | `P0.14` | 21 | GPIO9 | – |
