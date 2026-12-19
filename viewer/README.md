@@ -179,7 +179,7 @@ Run it:
 # Windows
 cd <repo>
 .\.venv\Scripts\activate
-python viewer\web.py --port COM58 --http-port 8089
+python viewer\web.py --port <COMx> --http-port 8089
 
 # Linux
 cd <repo>

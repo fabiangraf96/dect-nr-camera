@@ -306,13 +306,13 @@ the SPIS back-channel (also at boot, every 5 s, and on oversized packets); the E
 uses the new size for the next frame. The TX drops packets larger than the current TBS
 instead of sending them with a wrong length. The RX needed no change.
 
-Build / flash (WSL; serials TX 1051063544, RX 1051093599, ESP32 on COM17):
+Build / flash (WSL; <snr> = J-Link serial number of the TX / RX kit, ESP32 on <esp32-port>):
 
     SPI=1 scripts/build_nrf.sh tx ; SPI=1 scripts/build_nrf.sh rx ; scripts/build_esp32_spi.sh
     nrfutil device program --serial-number <snr> --firmware nrf/build/<tx|rx>-9131ek-spi/merged.hex ^
         --options chip_erase_mode=ERASE_RANGES_TOUCHED_BY_FIRMWARE,verify=VERIFY_READ,reset=RESET_SYSTEM
     # "application core access port is protected": run `nrfutil device recover --serial-number <snr>` first
-    esptool --chip esp32s3 -p COM17 -b 460800 write_flash --flash_mode dio --flash_size 16MB --flash_freq 80m ^
+    esptool --chip esp32s3 -p <esp32-port> -b 460800 write_flash --flash_mode dio --flash_size 16MB --flash_freq 80m ^
         0x0 bootloader.bin 0x8000 partition-table.bin 0x10000 dect_cam_esp32.bin   # from esp32/build_spi
 
 Bench verification through the Pi (`POST /api/control`, boards ~1 m apart, VGA q6 5 fps,
