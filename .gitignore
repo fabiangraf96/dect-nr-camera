@@ -44,3 +44,6 @@ docs/brief.md
 
 # Playwright MCP session logs
 .playwright-mcp/
+
+# draw.io editor backup files
+docs/.$*.bkp
