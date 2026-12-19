@@ -13,10 +13,9 @@ This project repository is the first proof of concept of a video link over DECT 
 
 ## Architecture
 
-```
-OV3660 ─ ESP32-S3 ══ SPI ══ nRF9131 EK (TX) ~~ DECT NR+ ~~ nRF9131 EK (RX) ══ SPI ══ Raspberry Pi ── HTTP :8089 ──► browser
- camera   JPEG frags  master   slave                          slave                  master   viewer (Python)
-```
+<p align="center"><img src="docs/architecture.png" alt="DectCam architecture" width="900"></p>
+
+The numbers in the diagram match the component numbers in [Hardware](#hardware).
 
 - Camera board splits each JPEG into fragments of one DECT transport block; the radio boards forward them opaquely.
 - SPI block protocol: 2048 B blocks, slave `RDY` line, mode 0 (see [`docs/spi-transport.md`](docs/spi-transport.md)).
